@@ -17,7 +17,7 @@ No se desarrollarán versiones para iOS, macOS ni otras plataformas. El entorno 
 
 ## versión actual
 
-**0.2.0 — base funcional en desarrollo.** Incluye interfaz Android con Kotlin y Jetpack Compose, navegación de ocho módulos, voz mediante el motor TTS de Android, respuestas locales básicas del kernel, simulación visual del enlace de alerta y bitácora persistente de ideas por módulo mediante almacenamiento privado local.
+**0.2.0 — base funcional en desarrollo.** Incluye interfaz Android con Kotlin y Jetpack Compose, navegación de ocho módulos, voz mediante el motor TTS de Android, respuestas locales básicas del kernel, simulación visual del enlace de alerta, bitácora de ideas y un centro de trabajo con tareas, prioridades, fechas límite y estados persistentes en almacenamiento privado local.
 
 Todo el texto de interfaz y las frases habladas están en minúsculas. La aplicación no solicita permisos de cámara, micrófono, archivos ni red en esta versión.
 
@@ -30,7 +30,7 @@ Todo el texto de interfaz y las frases habladas están en minúsculas. La aplica
 | 03 · tótem 3d | documentación; falta integrar el modelo 3d |
 | 04 · esp32 | documentación de arquitectura; no controla placas |
 | 05 · segury-ia | comandos locales por reglas; no es un modelo de ia |
-| 06 · bitácora | notas persistentes locales por módulo |
+| 06 · bitácora | notas persistentes locales por módulo y centro de trabajo con tareas, prioridades, fechas y estados |
 | 07 · seguridad | recomendaciones; no escanea ni protege en tiempo real |
 | 08 · visión | diseño conceptual; no activa cámara ni visión artificial |
 
@@ -57,7 +57,7 @@ El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## privacidad y datos
 
-Las ideas se guardan en las preferencias privadas de la aplicación en el dispositivo. No se envían a un servidor. Desinstalar la aplicación o borrar sus datos elimina ese almacenamiento local.
+Las ideas y tareas Android se guardan en las preferencias privadas de la aplicación en el dispositivo. Las ediciones de Windows y Linux mantienen sus propios archivos locales. No existe sincronización entre plataformas ni envío a un servidor. Desinstalar la aplicación o borrar sus datos elimina ese almacenamiento local.
 
 ## licencia
 
