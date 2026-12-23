@@ -120,6 +120,7 @@ class LauncherActivity : ComponentActivity() {
     private val defaultHomeState = mutableStateOf(false)
     private val pinnedKeysState = mutableStateOf<List<String>>(emptyList())
     private val hostedWidgetsState = mutableStateOf<List<HostedWidget>>(emptyList())
+    private val workspacePreferencesState = mutableStateOf(WorkspacePreferences())
     private val workspacePrefs by lazy { getSharedPreferences("segury_phone_workspace", MODE_PRIVATE) }
     private val appWidgetHost by lazy { AppWidgetHost(this, APP_WIDGET_HOST_ID) }
     private val appWidgetManager by lazy { AppWidgetManager.getInstance(this) }
@@ -133,11 +134,13 @@ class LauncherActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         pinnedKeysState.value = loadPinnedKeys()
+        workspacePreferencesState.value = loadWorkspacePreferences()
         setContent {
             SeguryPhoneLauncher(
                 apps = appsState.value,
                 pinnedKeys = pinnedKeysState.value,
                 hostedWidgets = hostedWidgetsState.value,
+                workspacePreferences = workspacePreferencesState.value,
                 widgetHost = appWidgetHost,
                 isDefaultHome = defaultHomeState.value,
                 onLaunchApp = ::launchInstalledApp,
@@ -146,6 +149,7 @@ class LauncherActivity : ComponentActivity() {
                 onMovePinned = ::movePinnedApp,
                 onAddWidget = ::requestAddWidget,
                 onRemoveWidget = ::removeWidget,
+                onSaveWorkspacePreferences = ::saveWorkspacePreferences,
                 onOpenSystemPanel = ::openSystemPanel
             )
         }
@@ -177,6 +181,21 @@ class LauncherActivity : ComponentActivity() {
         val safe = keys.distinct()
         workspacePrefs.edit().putString("pinned_apps", safe.joinToString("\n")).apply()
         pinnedKeysState.value = safe
+    }
+
+    private fun loadWorkspacePreferences(): WorkspacePreferences {
+        val columns = workspacePrefs.getInt("home_columns", 4).coerceIn(3, 5)
+        val showLabels = workspacePrefs.getBoolean("home_show_labels", true)
+        return WorkspacePreferences(columns = columns, showLabels = showLabels)
+    }
+
+    private fun saveWorkspacePreferences(preferences: WorkspacePreferences) {
+        val safe = preferences.copy(columns = preferences.columns.coerceIn(3, 5))
+        workspacePrefs.edit()
+            .putInt("home_columns", safe.columns)
+            .putBoolean("home_show_labels", safe.showLabels)
+            .apply()
+        workspacePreferencesState.value = safe
     }
 
     private fun togglePinnedApp(app: LaunchableApp) {
@@ -355,15 +374,21 @@ class LauncherActivity : ComponentActivity() {
     }
 }
 
-private enum class LauncherPage { HOME, DRAWER, SETTINGS, WIDGETS, CONTROLS }
+private enum class LauncherPage { HOME, DRAWER, SETTINGS, WIDGETS, CONTROLS, WORKSPACE }
 
 private data class HostedWidget(val id: Int, val providerInfo: AppWidgetProviderInfo)
+
+private data class WorkspacePreferences(
+    val columns: Int = 4,
+    val showLabels: Boolean = true
+)
 
 @Composable
 private fun SeguryPhoneLauncher(
     apps: List<LaunchableApp>,
     pinnedKeys: List<String>,
     hostedWidgets: List<HostedWidget>,
+    workspacePreferences: WorkspacePreferences,
     widgetHost: AppWidgetHost,
     isDefaultHome: Boolean,
     onLaunchApp: (LaunchableApp) -> Unit,
@@ -372,6 +397,7 @@ private fun SeguryPhoneLauncher(
     onMovePinned: (LaunchableApp, Int) -> Unit,
     onAddWidget: () -> Unit,
     onRemoveWidget: (Int) -> Unit,
+    onSaveWorkspacePreferences: (WorkspacePreferences) -> Unit,
     onOpenSystemPanel: (String) -> Unit
 ) {
     var page by remember { mutableStateOf(LauncherPage.HOME) }
@@ -411,13 +437,14 @@ private fun SeguryPhoneLauncher(
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF10253D), Background, Color(0xFF0C2035))))) {
             when (page) {
                 LauncherPage.HOME -> HomeScreen(
-                    apps = apps, pinnedApps = pinnedApps, isDefaultHome = isDefaultHome,
+                    apps = apps, pinnedApps = pinnedApps, workspacePreferences = workspacePreferences, isDefaultHome = isDefaultHome,
                     onOpenDrawer = { search = ""; page = LauncherPage.DRAWER },
                     onOpenSettings = { page = LauncherPage.SETTINGS },
                     onOpenWidgets = { page = LauncherPage.WIDGETS },
                     onOpenControls = { page = LauncherPage.CONTROLS },
                     onRefresh = onRefresh, onLaunchApp = onLaunchApp,
-                    onUnpin = onTogglePin, onMovePinned = onMovePinned
+                    onUnpin = onTogglePin, onMovePinned = onMovePinned,
+                    onOpenWorkspaceSettings = { page = LauncherPage.WORKSPACE }
                 )
                 LauncherPage.DRAWER -> AppDrawerScreen(
                     apps = visibleApps, search = search, pinnedKeys = pinnedKeys.toSet(),
@@ -427,12 +454,19 @@ private fun SeguryPhoneLauncher(
                 )
                 LauncherPage.SETTINGS -> LauncherSettingsScreen(
                     isDefaultHome = isDefaultHome, onBack = { page = LauncherPage.HOME },
-                    onSetDefault = ::requestDefaultHome, onOpenControls = { page = LauncherPage.CONTROLS }
+                    onSetDefault = ::requestDefaultHome,
+                    onOpenControls = { page = LauncherPage.CONTROLS },
+                    onOpenWorkspaceSettings = { page = LauncherPage.WORKSPACE }
                 )
                 LauncherPage.WIDGETS -> WidgetHostScreen(
                     widgets = hostedWidgets, host = widgetHost,
                     onBack = { page = LauncherPage.HOME }, onAddWidget = onAddWidget,
                     onRemoveWidget = onRemoveWidget
+                )
+                LauncherPage.WORKSPACE -> WorkspaceSettingsScreen(
+                    preferences = workspacePreferences,
+                    onBack = { page = LauncherPage.HOME },
+                    onSave = onSaveWorkspacePreferences
                 )
                 LauncherPage.CONTROLS -> SystemControlsScreen(
                     onBack = { page = LauncherPage.HOME }, onOpenPanel = onOpenSystemPanel
@@ -451,6 +485,7 @@ private fun showToast(context: android.content.Context, message: String) {
 private fun HomeScreen(
     apps: List<LaunchableApp>,
     pinnedApps: List<LaunchableApp>,
+    workspacePreferences: WorkspacePreferences,
     isDefaultHome: Boolean,
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -459,7 +494,8 @@ private fun HomeScreen(
     onRefresh: () -> Unit,
     onLaunchApp: (LaunchableApp) -> Unit,
     onUnpin: (LaunchableApp) -> Unit,
-    onMovePinned: (LaunchableApp, Int) -> Unit
+    onMovePinned: (LaunchableApp, Int) -> Unit,
+    onOpenWorkspaceSettings: () -> Unit
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000L) } }
@@ -468,7 +504,8 @@ private fun HomeScreen(
         SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "MX")).format(Date(now))
             .replaceFirstChar { it.titlecase(Locale("es", "MX")) }
     }
-    val pageCount = maxOf(1, ceil(pinnedApps.size / 8.0).toInt())
+    val itemsPerPage = workspacePreferences.columns * 2
+    val pageCount = maxOf(1, ceil(pinnedApps.size / itemsPerPage.toDouble()).toInt())
     val pagerState = rememberPagerState(pageCount = { pageCount })
 
     Column(
@@ -528,15 +565,15 @@ private fun HomeScreen(
                 }
             } else {
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().height(218.dp)) { page ->
-                    val pageApps = pinnedApps.drop(page * 8).take(8)
+                    val pageApps = pinnedApps.drop(page * itemsPerPage).take(itemsPerPage)
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(4), modifier = Modifier.fillMaxSize(),
+                        columns = GridCells.Fixed(workspacePreferences.columns), modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp), userScrollEnabled = false
                     ) {
                         items(pageApps, key = { it.packageName + "/" + it.activityName }) { app ->
                             HomeAppTile(
-                                app = app, onLaunch = { onLaunchApp(app) },
+                                app = app, showLabel = workspacePreferences.showLabels, onLaunch = { onLaunchApp(app) },
                                 onRemove = { onUnpin(app) },
                                 onMoveEarlier = { onMovePinned(app, -1) },
                                 onMoveLater = { onMovePinned(app, 1) }
@@ -580,6 +617,7 @@ private fun HomeScreen(
 @Composable
 private fun HomeAppTile(
     app: LaunchableApp,
+    showLabel: Boolean,
     onLaunch: () -> Unit,
     onRemove: () -> Unit,
     onMoveEarlier: () -> Unit,
@@ -591,7 +629,7 @@ private fun HomeAppTile(
             horizontalAlignment = Alignment.CenterHorizontally) {
             AppIcon(app, 50)
             Spacer(Modifier.height(6.dp))
-            Text(app.label, color = Color.White, fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center)
+            if (showLabel) Text(app.label, color = Color.White, fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center)
         }
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
             DropdownMenuItem(text = { Text("Mover antes") }, onClick = { menuExpanded = false; onMoveEarlier() })
@@ -680,6 +718,65 @@ private fun AppIcon(app: LaunchableApp, size: Int) {
                 Text(app.label.take(1).uppercase(Locale.getDefault()), color = Accent, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             }
         }
+    }
+}
+
+@Composable
+private fun WorkspaceSettingsScreen(
+    preferences: WorkspacePreferences,
+    onBack: () -> Unit,
+    onSave: (WorkspacePreferences) -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(22.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Rounded.ArrowBack, "Volver", tint = Color.White)
+            }
+            Text("Personalizar escritorio", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Columnas de iconos", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Text("Elige cuántos iconos aparecen en cada fila.", color = SecondaryText, fontSize = 12.sp)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            (3..5).forEach { count ->
+                Button(
+                    onClick = { onSave(preferences.copy(columns = count)) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (preferences.columns == count) Accent else CardBackground,
+                        contentColor = if (preferences.columns == count) Background else Color.White
+                    )
+                ) {
+                    Text(count.toString())
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Surface(color = Color.White.copy(alpha = 0.07f), shape = RoundedCornerShape(18.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Mostrar nombres", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Muestra u oculta el texto debajo de cada icono.", color = SecondaryText, fontSize = 11.sp)
+                }
+                Switch(
+                    checked = preferences.showLabels,
+                    onCheckedChange = { onSave(preferences.copy(showLabels = it)) }
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Los cambios se guardan automáticamente en este dispositivo.", color = SecondaryText, fontSize = 11.sp)
     }
 }
 
@@ -775,7 +872,8 @@ private fun LauncherSettingsScreen(
     isDefaultHome: Boolean,
     onBack: () -> Unit,
     onSetDefault: () -> Unit,
-    onOpenControls: () -> Unit
+    onOpenControls: () -> Unit,
+    onOpenWorkspaceSettings: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -834,6 +932,14 @@ private fun LauncherSettingsScreen(
                 )
                 safeStart(context, intent)
             }
+        )
+        Spacer(Modifier.height(14.dp))
+        SettingsCard(
+            iconContent = { Icon(Icons.Rounded.Brush, null, tint = Accent, modifier = Modifier.size(30.dp)) },
+            title = "Personalizar escritorio",
+            description = "Elige cuántos iconos caben por fila y si quieres mostrar los nombres debajo.",
+            actionLabel = "Personalizar",
+            onAction = onOpenWorkspaceSettings
         )
         Spacer(Modifier.height(14.dp))
         SettingsCard(
