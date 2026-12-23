@@ -62,15 +62,61 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :phone-launcher:assembleDebug
 
-      - name: Verify APK signature and package
+      - name: Verify APK signature, package and Android compatibility
         shell: bash
         run: |
           set -euo pipefail
           APK="phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.segury.phone'"
+          BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")"
+          grep -F "package: name='com.segury.phone' versionCode='3' versionName='0.3.0'" <<< "$BADGING"
+          grep -F "sdkVersion:'26'" <<< "$BADGING"
+          grep -F "targetSdkVersion:'35'" <<< "$BADGING"
+          if unzip -Z1 "$APK" | grep -Eq '^lib/[^/]+/[^/]+\\.so
+        uses: actions/upload-artifact@v4
+        with:
+          name: segury-phone-debug-apk
+          path: phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+; then
+            echo "Native libraries detected; checking Android ABI folders."
+            unzip -Z1 "$APK" | grep -E '^lib/[^/]+/[^/]+\\.so
+        uses: actions/upload-artifact@v4
+        with:
+          name: segury-phone-debug-apk
+          path: phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+            if unzip -Z1 "$APK" | grep -E '^lib/([^/]+)/[^/]+\\.so
+        uses: actions/upload-artifact@v4
+        with:
+          name: segury-phone-debug-apk
+          path: phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+ | grep -Ev '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' ; then
+              echo "Unsupported ABI folder found."
+              exit 1
+            fi
+          else
+            echo "No native libraries: APK is not restricted to a CPU ABI."
+          fi
           sha256sum "$APK"
+
+      - name: Install and launch on Android 8 (API 26)
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb install -r phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk
+            adb shell am start -W -n com.segury.phone/.LauncherActivity
+            adb shell pidof com.segury.phone
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
