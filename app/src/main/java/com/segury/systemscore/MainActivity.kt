@@ -185,10 +185,12 @@ private fun ModuleDetail(
 ) {
     var idea by remember(module.number) { mutableStateOf("") }
     var ideas by remember(module.number) {
-        mutableStateOf(prefs.getStringSet("ideas_${module.number}", emptySet())?.toList()?.sorted() ?: emptyList())
+        mutableStateOf<List<String>>(
+            prefs.getStringSet("ideas_${module.number}", emptySet<String>())?.toList()?.sorted() ?: emptyList()
+        )
     }
-    val allIdeas = modules.flatMap { item ->
-        prefs.getStringSet("ideas_${item.number}", emptySet())?.map { item.number to it } ?: emptyList()
+    val allIdeas: List<Pair<String, String>> = modules.flatMap { item ->
+        prefs.getStringSet("ideas_${item.number}", emptySet<String>())?.map { item.number to it } ?: emptyList()
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
