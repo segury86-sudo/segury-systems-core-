@@ -342,9 +342,7 @@ private fun WorkCenter(
                 val taskPriority = item.optString("priority")
                 val status = item.optString("status")
                 val due = item.optString("due_date").trim()
-                val dueDateOk = due.isBlank() || try {
-                    LocalDate.parse(due).toString() == due
-                } catch (_: Exception) { false }
+                val dueDateOk = isValidDueDate(due)
                 if (id.isNotBlank() && id !in seenIds && taskTitle.isNotBlank() && dueDateOk &&
                     taskPriority in listOf("normal", "alta", "urgente") &&
                     status in listOf("pendiente", "en curso", "completada")) {
@@ -406,9 +404,7 @@ private fun WorkCenter(
         Button(onClick = {
             val clean = title.trim()
             val cleanDueDate = dueDate.trim()
-            val dateOk = cleanDueDate.isBlank() || try {
-                LocalDate.parse(cleanDueDate).toString() == cleanDueDate
-            } catch (_: Exception) { false }
+            val dateOk = isValidDueDate(cleanDueDate)
             if (clean.isBlank()) {
                 onSpeak("escribe el nombre de la tarea.")
             } else if (!dateOk) {
@@ -443,8 +439,7 @@ private fun WorkCenter(
                         Text("${task.status} · prioridad ${task.priority}" +
                             if (task.dueDate.isNotBlank()) " · vence ${task.dueDate}" else "",
                             color = muted, fontSize = 11.sp)
-                        val overdue = task.status != "completada" && task.dueDate.isNotBlank() &&
-                            try { LocalDate.parse(task.dueDate).isBefore(LocalDate.now()) } catch (_: Exception) { false }
+                        val overdue = isTaskOverdue(task.dueDate, task.status)
                         if (overdue) Text("vencida · requiere atención", color = Color(0xFFFF8A80), fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (task.status != "en curso") TextButton(onClick = {
