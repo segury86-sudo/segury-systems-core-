@@ -2,6 +2,16 @@
 
 Aplicación Android independiente de Termux, creada para reunir el núcleo SEGURY y sus ocho módulos. Termux + Debian pueden utilizarse como entorno de desarrollo; la aplicación instalada funciona como APK autónomo.
 
+
+## plataformas oficiales
+
+Este proyecto tiene únicamente dos destinos:
+
+- **Android:** aplicación móvil distribuida como APK. El APK es exclusivamente para Android y no está destinado a instalarse en PC.
+- **PC:** tendrá una compilación de escritorio independiente, con su propio instalador/paquete. No se reutilizará el APK como instalador de PC.
+
+No se desarrollarán versiones para iOS ni para otras plataformas móviles. El entorno Termux + Debian se utiliza para desarrollo y no es un requisito para ejecutar la app Android.
+
 ## versión actual
 
 **0.2.0 — base funcional en desarrollo.** Incluye interfaz Android con Kotlin y Jetpack Compose, navegación de ocho módulos, voz mediante el motor TTS de Android, respuestas locales básicas del kernel, simulación visual del enlace de alerta y bitácora persistente de ideas por módulo mediante almacenamiento privado local.
