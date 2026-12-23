@@ -57,7 +57,7 @@ El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## privacidad y datos
 
-Las ideas y tareas Android se guardan en las preferencias privadas de la aplicación en el dispositivo. Las ediciones de Windows y Linux mantienen sus propios archivos locales. No existe sincronización entre plataformas ni envío a un servidor. Desinstalar la aplicación o borrar sus datos elimina ese almacenamiento local.
+Las ideas y tareas Android se guardan en las preferencias privadas de la aplicación en el dispositivo y la app desactiva las copias de seguridad automáticas del sistema (`allowBackup=false`). Las ediciones de Windows y Linux mantienen sus propios archivos locales. No existe sincronización entre plataformas ni envío a un servidor. Desinstalar la aplicación o borrar sus datos elimina ese almacenamiento local.
 
 ## licencia
 
