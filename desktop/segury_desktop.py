@@ -2,10 +2,11 @@
 """segury systems_core desktop edition — Windows and Linux."""
 from __future__ import annotations
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 from pathlib import Path
 
 from segury_store import data_path, load_notes, save_notes
+from segury_tasks import load_tasks, save_tasks, create_task, complete_task
 
 BG = "#050b16"
 PANEL = "#0c1728"
@@ -32,6 +33,8 @@ class SeguryDesktop:
         self.root.configure(bg=BG)
         self.store = data_path()
         self.notes = load_notes(self.store)
+        self.tasks_store = self.store.with_name("tasks.json")
+        self.tasks = load_tasks(self.tasks_store)
         self.signal = False
         self.build()
 
@@ -79,8 +82,77 @@ class SeguryDesktop:
         for i, item in enumerate(MODULES):
             parent = left if i < 4 else right
             self.card(parent, f"módulo {item[0]} · {item[1]}", item[2], lambda m=item: self.show_module(m))
-        tk.Button(self.body, text="abrir kernel", command=self.kernel, bg=CYAN, fg=BG,
-                  relief="flat", padx=16, pady=8).pack(anchor="e", pady=8)
+        footer = tk.Frame(self.body, bg=BG)
+        footer.pack(fill="x", pady=8)
+        tk.Button(footer, text="centro de trabajo", command=self.show_tasks, bg=CYAN, fg=BG, relief="flat", padx=16, pady=8).pack(side="left")
+        tk.Button(footer, text="abrir kernel", command=self.kernel, bg=PANEL, fg=CYAN, relief="flat", padx=16, pady=8).pack(side="right")
+
+
+    def show_tasks(self):
+        self.clear()
+        self.label(self.body, "centro de trabajo", 22, WHITE, True).pack(anchor="w")
+        self.label(self.body, "organiza tareas, prioridades y fechas. los datos permanecen en este equipo.", 11, MUTED).pack(anchor="w", pady=(3, 12))
+        pending = sum(1 for task in self.tasks if task["status"] == "pendiente")
+        done = sum(1 for task in self.tasks if task["status"] == "completada")
+        summary = tk.Frame(self.body, bg=PANEL, padx=12, pady=10)
+        summary.pack(fill="x", pady=(0, 12))
+        self.label(summary, f"pendientes: {pending}     completadas: {done}     total: {len(self.tasks)}", 12, CYAN, True).pack(anchor="w")
+        form = tk.Frame(self.body, bg=BG)
+        form.pack(fill="x", pady=6)
+        self.label(form, "nueva tarea", 13, CYAN, True).pack(anchor="w")
+        title = tk.Entry(form, bg=PANEL, fg=WHITE, insertbackground=WHITE, relief="flat")
+        title.pack(fill="x", ipady=7, pady=5)
+        controls = tk.Frame(form, bg=BG)
+        controls.pack(fill="x")
+        priority = ttk.Combobox(controls, values=["normal", "alta", "urgente"], state="readonly", width=12)
+        priority.set("normal")
+        priority.pack(side="left", padx=(0, 8))
+        due = tk.Entry(controls, bg=PANEL, fg=WHITE, insertbackground=WHITE, relief="flat", width=16)
+        due.insert(0, "aaaa-mm-dd")
+        due.pack(side="left", ipady=5)
+        def add_task():
+            try:
+                task = create_task(title.get(), priority.get(), due.get())
+            except ValueError as exc:
+                messagebox.showwarning("segury", str(exc))
+                return
+            self.tasks.append(task)
+            self.tasks.sort(key=lambda item: (item["status"] == "completada", item["due_date"] or "9999-99-99"))
+            save_tasks(self.tasks_store, self.tasks)
+            self.show_tasks()
+        tk.Button(controls, text="añadir tarea", command=add_task, bg=CYAN, fg=BG, relief="flat", padx=12).pack(side="left", padx=8)
+        self.label(self.body, "lista de trabajo", 13, CYAN, True).pack(anchor="w", pady=(12, 4))
+        frame = tk.Frame(self.body, bg=PANEL, padx=8, pady=8)
+        frame.pack(fill="both", expand=True)
+        listing = tk.Listbox(frame, bg=PANEL, fg=WHITE, selectbackground="#15506a", relief="flat", font=("Segoe UI", 10), height=10)
+        listing.pack(fill="both", expand=True)
+        for task in self.tasks:
+            due_text = f" · vence {task['due_date']}" if task["due_date"] else ""
+            listing.insert("end", f"[{task['status']}] [{task['priority']}] {task['title']}{due_text}")
+        actions = tk.Frame(self.body, bg=BG)
+        actions.pack(fill="x", pady=8)
+        def selected():
+            indexes = listing.curselection()
+            return indexes[0] if indexes else None
+        def finish():
+            index = selected()
+            if index is None:
+                messagebox.showinfo("segury", "selecciona una tarea primero.")
+                return
+            self.tasks[index] = complete_task(self.tasks[index])
+            save_tasks(self.tasks_store, self.tasks)
+            self.show_tasks()
+        def remove():
+            index = selected()
+            if index is None:
+                messagebox.showinfo("segury", "selecciona una tarea primero.")
+                return
+            del self.tasks[index]
+            save_tasks(self.tasks_store, self.tasks)
+            self.show_tasks()
+        tk.Button(actions, text="marcar completada", command=finish, bg=CYAN, fg=BG, relief="flat").pack(side="left")
+        tk.Button(actions, text="eliminar", command=remove, bg=PANEL, fg=WHITE, relief="flat").pack(side="left", padx=8)
+        tk.Button(actions, text="volver al núcleo", command=self.show_home, bg=PANEL, fg=CYAN, relief="flat").pack(side="right")
 
     def show_module(self, module):
         self.clear()
