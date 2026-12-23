@@ -2,7 +2,6 @@
 
 Aplicación Android independiente de Termux, creada para reunir el núcleo SEGURY y sus ocho módulos. Termux + Debian pueden utilizarse como entorno de desarrollo; la aplicación instalada funciona como APK autónomo.
 
-
 ## plataformas oficiales
 
 Este proyecto tiene exactamente tres destinos:
@@ -36,6 +35,23 @@ Todo el texto de interfaz y las frases habladas están en minúsculas. La aplica
 
 No se debe interpretar esta versión como antivirus, sistema de vigilancia, controlador de hardware ni asistente de IA generativa. Esas capacidades requieren implementación, permisos, hardware/modelos y pruebas adicionales.
 
+## SEGURY PHONE — módulo launcher independiente
+
+SEGURY PHONE vive en `phone-launcher/` con identificador `com.segury.phone`, separado de la aplicación principal `:app`.
+
+La versión 0.3.0 incluye detección y apertura de aplicaciones instaladas, búsqueda, favoritos persistentes, páginas deslizables, organización de iconos, personalización de columnas y etiquetas, widgets Android reales mediante `AppWidgetHost` y accesos a paneles oficiales de ajustes.
+
+No solicita `QUERY_ALL_PACKAGES` ni permisos sensibles de llamadas, SMS, contactos, cámara, micrófono, archivos, ubicación o notificaciones. No controla radios directamente, no sustituye la pantalla de bloqueo y permite volver al launcher anterior desde Ajustes de Android.
+
+Para compilar:
+
+```bash
+gradle --no-daemon :phone-launcher:testDebugUnitTest
+gradle --no-daemon :phone-launcher:lintDebug
+gradle --no-daemon :phone-launcher:assembleDebug
+```
+
+El APK de pruebas se publica por GitHub Actions como artefacto `segury-phone-debug-apk`. La compilación CI no sustituye las pruebas en un teléfono físico.
 ## compilar con github actions
 
 El workflow `.github/workflows/android-build.yml` compila `:app:assembleDebug` en cada push a `main` y publica el APK como artefacto `segury-systems-core-debug-apk` durante 14 días.
