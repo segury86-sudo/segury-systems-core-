@@ -1,20 +1,23 @@
 # SEGURY PHONE — Premium Android Launcher
 
-SEGURY PHONE es un launcher Android real e independiente en el módulo Gradle `:phone-launcher`. La app principal SEGURY se mantiene separada.
+**Versión del módulo:** 0.3.0  
+**Package ID:** `com.segury.phone`
 
-## Funciones de esta versión de desarrollo
+SEGURY PHONE es un launcher Android real e independiente en el módulo Gradle `:phone-launcher`. La aplicación principal SEGURY se mantiene separada.
+
+## Funciones incluidas
 
 - Registro como aplicación HOME y lanzamiento normal desde el icono de la app.
-- Detección de actividades instaladas con `MAIN + LAUNCHER`, etiquetas e iconos.
-- Apertura de aplicaciones reales.
-- Cajón con búsqueda.
-- Escritorio con favoritos persistentes: mantener pulsada una app del cajón la fija o la quita.
-- Varias páginas de escritorio deslizables; los favoritos se distribuyen automáticamente entre páginas.
+- Detección de actividades instaladas con `MAIN + LAUNCHER`, etiquetas e iconos reales.
+- Apertura de aplicaciones reales y búsqueda en el cajón.
+- Escritorio con favoritos persistentes.
+- Varias páginas deslizables; los favoritos se distribuyen automáticamente entre páginas.
 - Mantener pulsada una app fijada para moverla antes/después o quitarla.
-- Widgets Android reales mediante `AppWidgetHost`: selección del sistema, configuración del proveedor, visualización y eliminación.
-- Controles que abren paneles de configuración oficiales de Android para Wi‑Fi, Internet, Bluetooth, sonido, batería y pantalla.
+- Personalización de escritorio: 3, 4 o 5 columnas y opción para mostrar u ocultar nombres de iconos. Preferencias guardadas localmente.
+- Widgets Android reales mediante `AppWidgetHost`: selector del sistema, configuración del proveedor, visualización y eliminación.
+- Accesos a paneles oficiales de Android para Wi‑Fi, Internet, Bluetooth, volumen, batería y pantalla.
 - Reloj y fecha dinámicos.
-- Ajustes para establecer el launcher predeterminado, abrir ajustes Android, información de la app y selector de fondos.
+- Ajustes para elegir SEGURY PHONE como launcher, abrir ajustes Android, información de la app y selector de fondos.
 
 ## Compilar
 
