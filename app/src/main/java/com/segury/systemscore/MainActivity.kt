@@ -324,6 +324,8 @@ private fun WorkCenter(
     var title by remember { mutableStateOf("") }
     var dueDate by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf("normal") }
+    var taskFilter by remember { mutableStateOf("todas") }
+    var searchText by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     val tasks = remember(refresh) {
         val result = mutableStateListOf<WorkTask>()
@@ -359,6 +361,17 @@ private fun WorkCenter(
     val pending = tasks.count { it.status == "pendiente" }
     val active = tasks.count { it.status == "en curso" }
     val completed = tasks.count { it.status == "completada" }
+    val filteredTasks = tasks.filter { task ->
+        val matchesStatus = when (taskFilter) {
+            "pendientes" -> task.status == "pendiente"
+            "en curso" -> task.status == "en curso"
+            "completadas" -> task.status == "completada"
+            else -> true
+        }
+        matchesStatus && task.title.contains(searchText.trim(), ignoreCase = true)
+    }.sortedWith(compareBy<WorkTask> {
+        when (it.priority) { "urgente" -> 0; "alta" -> 1; else -> 2 }
+    }.thenBy { if (it.dueDate.isBlank()) "9999-99-99" else it.dueDate })
 
     Column(Modifier.fillMaxSize()) {
         Text("centro de trabajo", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -403,14 +416,28 @@ private fun WorkCenter(
         }, modifier = Modifier.fillMaxWidth(), enabled = title.isNotBlank()) { Text("crear tarea") }
         Spacer(Modifier.height(8.dp))
         Text("lista de tareas", color = cyan, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(value = searchText, onValueChange = { searchText = it },
+            label = { Text("buscar tarea") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("todas", "pendientes", "en curso", "completadas").forEach { option ->
+                FilterChip(selected = taskFilter == option, onClick = { taskFilter = option },
+                    label = { Text(option) })
+            }
+        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tasks.toList(), key = { it.id }) { task ->
+            if (filteredTasks.isEmpty()) {
+                item { Text("no hay tareas que coincidan con el filtro.", color = muted, fontSize = 12.sp) }
+            }
+            items(filteredTasks, key = { it.id }) { task ->
                 Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(task.title, color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text("${task.status} · prioridad ${task.priority}" +
                             if (task.dueDate.isNotBlank()) " · vence ${task.dueDate}" else "",
                             color = muted, fontSize = 11.sp)
+                        val overdue = task.status != "completada" && task.dueDate.isNotBlank() &&
+                            try { LocalDate.parse(task.dueDate).isBefore(LocalDate.now()) } catch (_: Exception) { false }
+                        if (overdue) Text("vencida · requiere atención", color = Color(0xFFFF8A80), fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (task.status != "en curso") TextButton(onClick = {
                                 val index = tasks.indexOfFirst { it.id == task.id }
