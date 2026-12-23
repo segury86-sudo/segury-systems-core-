@@ -103,7 +103,7 @@ private fun SeguryApp(onSpeak: (String) -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Text("systems_core", color = Color.White, fontSize = 18.sp)
                     }
-                    Text("núcleo central · versión 0.2.0", color = muted, fontSize = 12.sp)
+                    Text("núcleo central · versión 0.3.0", color = muted, fontSize = 12.sp)
                     Spacer(Modifier.height(16.dp))
 
                     if (showTasks) {
