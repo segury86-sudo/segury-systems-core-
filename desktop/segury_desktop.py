@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """segury systems_core desktop edition — Windows and Linux."""
 from __future__ import annotations
-import json
-import os
 import tkinter as tk
 from tkinter import messagebox
 from pathlib import Path
+
+from segury_store import data_path, load_notes, save_notes
 
 BG = "#050b16"
 PANEL = "#0c1728"
@@ -23,12 +23,6 @@ MODULES = [
     ("08", "robot interactivo con visión", "diseño conceptual; no activa cámara ni visión artificial."),
 ]
 
-def data_path() -> Path:
-    root = Path(os.environ.get("APPDATA") or os.environ.get("XDG_DATA_HOME") or Path.home())
-    folder = root / "segury-systems-core"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder / "bitacora.json"
-
 class SeguryDesktop:
     def __init__(self, root: tk.Tk):
         self.root = root
@@ -37,21 +31,12 @@ class SeguryDesktop:
         self.root.minsize(760, 560)
         self.root.configure(bg=BG)
         self.store = data_path()
-        self.notes = self.load_notes()
+        self.notes = load_notes(self.store)
         self.signal = False
         self.build()
 
-    def load_notes(self):
-        try:
-            data = json.loads(self.store.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
-
     def save_notes(self):
-        temp = self.store.with_suffix(".tmp")
-        temp.write_text(json.dumps(self.notes, ensure_ascii=False, indent=2), encoding="utf-8")
-        temp.replace(self.store)
+        save_notes(self.store, self.notes)
 
     def label(self, parent, text, size=12, color=WHITE, bold=False):
         return tk.Label(parent, text=text, bg=parent.cget("bg"), fg=color,
