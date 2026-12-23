@@ -17,7 +17,7 @@ No se desarrollarán versiones para iOS, macOS ni otras plataformas. El entorno 
 
 ## versión actual
 
-**0.2.0 — base funcional en desarrollo.** Incluye interfaz Android con Kotlin y Jetpack Compose, navegación de ocho módulos, voz mediante el motor TTS de Android, respuestas locales básicas del kernel, simulación visual del enlace de alerta, bitácora de ideas y un centro de trabajo con tareas, prioridades, fechas límite y estados persistentes en almacenamiento privado local.
+**0.3.0 — centro de trabajo local en desarrollo.** Incluye interfaz Android con Kotlin y Jetpack Compose, navegación de ocho módulos, voz mediante el motor TTS de Android, respuestas locales básicas del kernel, simulación visual del enlace de alerta, bitácora de ideas y un centro de trabajo con tareas, prioridades, fechas límite, estados persistentes, búsqueda, filtros por estado, orden por prioridad/fecha y aviso de tareas vencidas.
 
 Todo el texto de interfaz y las frases habladas están en minúsculas. La aplicación no solicita permisos de cámara, micrófono, archivos ni red en esta versión.
 
@@ -30,7 +30,7 @@ Todo el texto de interfaz y las frases habladas están en minúsculas. La aplica
 | 03 · tótem 3d | documentación; falta integrar el modelo 3d |
 | 04 · esp32 | documentación de arquitectura; no controla placas |
 | 05 · segury-ia | comandos locales por reglas; no es un modelo de ia |
-| 06 · bitácora | notas persistentes locales por módulo y centro de trabajo con tareas, prioridades, fechas y estados |
+| 06 · bitácora | notas persistentes locales por módulo y centro de trabajo con tareas, prioridades, fechas, estados, búsqueda y filtros |
 | 07 · seguridad | recomendaciones; no escanea ni protege en tiempo real |
 | 08 · visión | diseño conceptual; no activa cámara ni visión artificial |
 
