@@ -108,13 +108,15 @@ private fun SeguryApp(onSpeak: (String) -> Unit) {
                         }
                     } else {
                         val module = selected!!
-                        ModuleDetail(
-                            module = module,
-                            prefs = prefs,
-                            signal = signal,
-                            onSignalChange = { signal = it; onSpeak(if (it) "comunicación estable. señal recibida correctamente." else "señal desactivada.") },
-                            onSpeak = onSpeak
-                        )
+                        Column(Modifier.weight(1f)) {
+                            ModuleDetail(
+                                module = module,
+                                prefs = prefs,
+                                signal = signal,
+                                onSignalChange = { signal = it; onSpeak(if (it) "comunicación estable. señal recibida correctamente." else "señal desactivada.") },
+                                onSpeak = onSpeak
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(onClick = {
                             selected = null
@@ -189,7 +191,7 @@ private fun ModuleDetail(
         prefs.getStringSet("ideas_${item.number}", emptySet())?.map { item.number to it } ?: emptyList()
     }
 
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("módulo ${module.number}", color = cyan, fontSize = 13.sp)
         Text(module.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(module.detail, color = muted, fontSize = 13.sp)
