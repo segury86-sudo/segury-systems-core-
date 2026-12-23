@@ -330,9 +330,9 @@ class LauncherActivity : ComponentActivity() {
         val action = when (panel) {
             "wifi" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
             "internet" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIRELESS_SETTINGS
-            "bluetooth" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_BLUETOOTH else Settings.ACTION_BLUETOOTH_SETTINGS
+            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
             "volume" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_VOLUME else Settings.ACTION_SOUND_SETTINGS
-            "battery" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_BATTERY else Settings.ACTION_BATTERY_SAVER_SETTINGS
+            "battery" -> Settings.ACTION_BATTERY_SAVER_SETTINGS
             "display" -> Settings.ACTION_DISPLAY_SETTINGS
             else -> Settings.ACTION_SETTINGS
         }
