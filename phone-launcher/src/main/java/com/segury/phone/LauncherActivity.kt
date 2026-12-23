@@ -1,5 +1,9 @@
 package com.segury.phone
 
+import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -20,6 +24,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +36,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +64,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +89,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -87,6 +98,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -97,9 +109,14 @@ private val Accent = Color(0xFF63D5FF)
 private val SecondaryText = Color(0xFFB7C7D8)
 
 class LauncherActivity : ComponentActivity() {
-
     private val appsState = mutableStateOf<List<LaunchableApp>>(emptyList())
     private val defaultHomeState = mutableStateOf(false)
+    private val pinnedKeysState = mutableStateOf<List<String>>(emptyList())
+    private val hostedWidgetsState = mutableStateOf<List<HostedWidget>>(emptyList())
+    private val workspacePrefs by lazy { getSharedPreferences("segury_phone_workspace", MODE_PRIVATE) }
+    private val appWidgetHost by lazy { AppWidgetHost(this, APP_WIDGET_HOST_ID) }
+    private val appWidgetManager by lazy { AppWidgetManager.getInstance(this) }
+    private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,15 +125,34 @@ class LauncherActivity : ComponentActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-
+        pinnedKeysState.value = loadPinnedKeys()
         setContent {
             SeguryPhoneLauncher(
                 apps = appsState.value,
+                pinnedKeys = pinnedKeysState.value,
+                hostedWidgets = hostedWidgetsState.value,
+                widgetHost = appWidgetHost,
                 isDefaultHome = defaultHomeState.value,
                 onLaunchApp = ::launchInstalledApp,
-                onRefresh = ::refreshLauncherState
+                onRefresh = ::refreshLauncherState,
+                onTogglePin = ::togglePinnedApp,
+                onMovePinned = ::movePinnedApp,
+                onAddWidget = ::requestAddWidget,
+                onRemoveWidget = ::removeWidget,
+                onOpenSystemPanel = ::openSystemPanel
             )
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { appWidgetHost.startListening() }
+        refreshHostedWidgets()
+    }
+
+    override fun onStop() {
+        runCatching { appWidgetHost.stopListening() }
+        super.onStop()
     }
 
     override fun onResume() {
@@ -124,51 +160,69 @@ class LauncherActivity : ComponentActivity() {
         refreshLauncherState()
     }
 
+    private fun appKey(app: LaunchableApp) = app.packageName + "/" + app.activityName
+
+    private fun loadPinnedKeys(): List<String> =
+        workspacePrefs.getString("pinned_apps", "").orEmpty()
+            .split("\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    private fun savePinnedKeys(keys: List<String>) {
+        val safe = keys.distinct()
+        workspacePrefs.edit().putString("pinned_apps", safe.joinToString("\n")).apply()
+        pinnedKeysState.value = safe
+    }
+
+    private fun togglePinnedApp(app: LaunchableApp) {
+        val key = appKey(app)
+        val current = pinnedKeysState.value.toMutableList()
+        if (key in current) current.remove(key) else current.add(key)
+        savePinnedKeys(current)
+    }
+
+    private fun movePinnedApp(app: LaunchableApp, delta: Int) {
+        val current = pinnedKeysState.value.toMutableList()
+        val index = current.indexOf(appKey(app))
+        val target = index + delta
+        if (index < 0 || target !in current.indices) return
+        val moved = current.removeAt(index)
+        current.add(target, moved)
+        savePinnedKeys(current)
+    }
+
     private fun refreshLauncherState() {
-        appsState.value = loadLaunchableApps()
+        val found = loadLaunchableApps()
+        appsState.value = found
+        val validKeys = found.map(::appKey).toSet()
+        val cleanedPins = pinnedKeysState.value.filter { it in validKeys }
+        if (cleanedPins != pinnedKeysState.value) savePinnedKeys(cleanedPins)
         defaultHomeState.value = isDefaultHomeRoleHeld()
+        refreshHostedWidgets()
     }
 
     private fun isDefaultHomeRoleHeld(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-        val manager = getSystemService(RoleManager::class.java) ?: return false
-        return manager.isRoleAvailable(RoleManager.ROLE_HOME) &&
-            manager.isRoleHeld(RoleManager.ROLE_HOME)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val manager = getSystemService(RoleManager::class.java) ?: return false
+            return manager.isRoleAvailable(RoleManager.ROLE_HOME) && manager.isRoleHeld(RoleManager.ROLE_HOME)
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == packageName
     }
 
     private fun loadLaunchableApps(): List<LaunchableApp> {
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-
         val resolved: List<ResolveInfo> = if (Build.VERSION.SDK_INT >= 33) {
-            packageManager.queryIntentActivities(
-                query,
-                PackageManager.ResolveInfoFlags.of(0L)
-            )
+            packageManager.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L))
         } else {
             @Suppress("DEPRECATION")
             packageManager.queryIntentActivities(query, 0)
         }
-
         return resolved.mapNotNull { info ->
             val activityInfo = info.activityInfo ?: return@mapNotNull null
-            if (!activityInfo.enabled || !activityInfo.exported ||
-                !activityInfo.applicationInfo.enabled
-            ) return@mapNotNull null
-
-            val label = runCatching {
-                info.loadLabel(packageManager).toString()
-            }.getOrDefault(activityInfo.packageName)
-
-            val icon = runCatching {
-                info.loadIcon(packageManager).toBitmap(112, 112, Bitmap.Config.ARGB_8888)
-            }.getOrNull()
-
-            LaunchableApp(
-                label = label,
-                packageName = activityInfo.packageName,
-                activityName = activityInfo.name,
-                icon = icon
-            )
+            if (!activityInfo.enabled || !activityInfo.exported || !activityInfo.applicationInfo.enabled) return@mapNotNull null
+            val label = runCatching { info.loadLabel(packageManager).toString() }.getOrDefault(activityInfo.packageName)
+            val icon = runCatching { info.loadIcon(packageManager).toBitmap(112, 112, Bitmap.Config.ARGB_8888) }.getOrNull()
+            LaunchableApp(label, activityInfo.packageName, activityInfo.name, icon)
         }.distinctBy { it.packageName + "/" + it.activityName }
             .sortedBy { it.label.lowercase(Locale.ROOT) }
     }
@@ -179,7 +233,6 @@ class LauncherActivity : ComponentActivity() {
             component = ComponentName(app.packageName, app.activityName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-
         try {
             startActivity(launchIntent)
         } catch (_: ActivityNotFoundException) {
@@ -189,26 +242,139 @@ class LauncherActivity : ComponentActivity() {
             Toast.makeText(this, "Android bloqueó la apertura de esta actividad.", Toast.LENGTH_SHORT).show()
         }
     }
+
+    private fun requestAddWidget() {
+        val id = appWidgetHost.allocateAppWidgetId()
+        pendingWidgetId = id
+        val picker = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(picker, REQUEST_PICK_WIDGET)
+        } catch (_: ActivityNotFoundException) {
+            discardPendingWidget()
+            Toast.makeText(this, "El selector de widgets no está disponible.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Widget provider activities use Android activity results.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_PICK_WIDGET) {
+            val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) ?: pendingWidgetId
+            if (resultCode != Activity.RESULT_OK || id == AppWidgetManager.INVALID_APPWIDGET_ID) {
+                discardPendingWidget()
+                return
+            }
+            pendingWidgetId = id
+            val provider = appWidgetManager.getAppWidgetInfo(id)
+            if (provider?.configure != null) {
+                val configure = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                    component = provider.configure
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                }
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(configure, REQUEST_CONFIGURE_WIDGET)
+                } catch (_: ActivityNotFoundException) {
+                    discardPendingWidget()
+                    Toast.makeText(this, "No se pudo abrir la configuración del widget.", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                persistPendingWidget(id)
+            }
+            return
+        }
+        if (requestCode == REQUEST_CONFIGURE_WIDGET) {
+            if (resultCode == Activity.RESULT_OK) persistPendingWidget(pendingWidgetId) else discardPendingWidget()
+        }
+    }
+
+    private fun persistPendingWidget(id: Int) {
+        if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            val ids = loadWidgetIds().toMutableSet()
+            ids.add(id)
+            workspacePrefs.edit().putString("widget_ids", ids.joinToString(",")).apply()
+        }
+        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        refreshHostedWidgets()
+    }
+
+    private fun discardPendingWidget() {
+        if (pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) runCatching { appWidgetHost.deleteAppWidgetId(pendingWidgetId) }
+        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+    }
+
+    private fun loadWidgetIds(): List<Int> =
+        workspacePrefs.getString("widget_ids", "").orEmpty().split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it != AppWidgetManager.INVALID_APPWIDGET_ID }.distinct()
+
+    private fun refreshHostedWidgets() {
+        hostedWidgetsState.value = loadWidgetIds().mapNotNull { id ->
+            appWidgetManager.getAppWidgetInfo(id)?.let { HostedWidget(id, it) }
+        }
+    }
+
+    private fun removeWidget(id: Int) {
+        runCatching { appWidgetHost.deleteAppWidgetId(id) }
+        val remaining = loadWidgetIds().filterNot { it == id }
+        workspacePrefs.edit().putString("widget_ids", remaining.joinToString(",")).apply()
+        refreshHostedWidgets()
+    }
+
+    private fun openSystemPanel(panel: String) {
+        val action = when (panel) {
+            "wifi" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+            "internet" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIRELESS_SETTINGS
+            "bluetooth" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_BLUETOOTH else Settings.ACTION_BLUETOOTH_SETTINGS
+            "volume" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_VOLUME else Settings.ACTION_SOUND_SETTINGS
+            "battery" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_BATTERY else Settings.ACTION_BATTERY_SAVER_SETTINGS
+            "display" -> Settings.ACTION_DISPLAY_SETTINGS
+            else -> Settings.ACTION_SETTINGS
+        }
+        try {
+            startActivity(Intent(action))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Este panel no está disponible; abre Ajustes de Android.", Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "Android no permitió abrir este panel.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    companion object {
+        private const val APP_WIDGET_HOST_ID = 0x53475048
+        private const val REQUEST_PICK_WIDGET = 4101
+        private const val REQUEST_CONFIGURE_WIDGET = 4102
+    }
 }
 
-private enum class LauncherPage { HOME, DRAWER, SETTINGS }
+private enum class LauncherPage { HOME, DRAWER, SETTINGS, WIDGETS, CONTROLS }
+
+private data class HostedWidget(val id: Int, val providerInfo: AppWidgetProviderInfo)
 
 @Composable
 private fun SeguryPhoneLauncher(
     apps: List<LaunchableApp>,
+    pinnedKeys: List<String>,
+    hostedWidgets: List<HostedWidget>,
+    widgetHost: AppWidgetHost,
     isDefaultHome: Boolean,
     onLaunchApp: (LaunchableApp) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onTogglePin: (LaunchableApp) -> Unit,
+    onMovePinned: (LaunchableApp, Int) -> Unit,
+    onAddWidget: () -> Unit,
+    onRemoveWidget: (Int) -> Unit,
+    onOpenSystemPanel: (String) -> Unit
 ) {
     var page by remember { mutableStateOf(LauncherPage.HOME) }
     var search by remember { mutableStateOf("") }
     val context = LocalContext.current
-
-    val homeRoleRequest = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        onRefresh()
+    val pinnedApps = remember(apps, pinnedKeys) {
+        val byKey = apps.associateBy { it.packageName + "/" + it.activityName }
+        pinnedKeys.mapNotNull { byKey[it] }
     }
+    val homeRoleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { onRefresh() }
 
     fun requestDefaultHome() {
         try {
@@ -216,12 +382,8 @@ private fun SeguryPhoneLauncher(
                 val roles = context.getSystemService(RoleManager::class.java)
                 if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
                     homeRoleRequest.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
-                } else {
-                    showToast(context, "Android no ofrece el selector de aplicación de inicio.")
-                }
-            } else {
-                context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-            }
+                } else showToast(context, "Android no ofrece el selector de aplicación de inicio.")
+            } else context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
         } catch (_: ActivityNotFoundException) {
             showToast(context, "Abre Ajustes de Android y busca Aplicación de inicio.")
         } catch (_: SecurityException) {
@@ -233,50 +395,40 @@ private fun SeguryPhoneLauncher(
         page = LauncherPage.HOME
         search = ""
     }
+    val visibleApps = remember(apps, search) { filterLauncherApps(apps, search) }
 
-    val visibleApps = remember(apps, search) {
-        filterLauncherApps(apps, search)
-    }
-
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent,
-            background = Background,
-            surface = CardBackground,
-            onPrimary = Background,
-            onBackground = Color.White,
-            onSurface = Color.White
-        )
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF10253D), Background, Color(0xFF0C2035))
-                    )
-                )
-        ) {
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Accent, background = Background, surface = CardBackground,
+        onPrimary = Background, onBackground = Color.White, onSurface = Color.White
+    )) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF10253D), Background, Color(0xFF0C2035))))) {
             when (page) {
                 LauncherPage.HOME -> HomeScreen(
-                    apps = apps,
-                    isDefaultHome = isDefaultHome,
+                    apps = apps, pinnedApps = pinnedApps, isDefaultHome = isDefaultHome,
                     onOpenDrawer = { search = ""; page = LauncherPage.DRAWER },
                     onOpenSettings = { page = LauncherPage.SETTINGS },
-                    onRefresh = onRefresh,
-                    onLaunchApp = onLaunchApp
+                    onOpenWidgets = { page = LauncherPage.WIDGETS },
+                    onOpenControls = { page = LauncherPage.CONTROLS },
+                    onRefresh = onRefresh, onLaunchApp = onLaunchApp,
+                    onUnpin = onTogglePin, onMovePinned = onMovePinned
                 )
                 LauncherPage.DRAWER -> AppDrawerScreen(
-                    apps = visibleApps,
-                    search = search,
+                    apps = visibleApps, search = search, pinnedKeys = pinnedKeys.toSet(),
                     onSearchChanged = { search = it },
                     onBack = { page = LauncherPage.HOME; search = "" },
-                    onLaunchApp = onLaunchApp
+                    onLaunchApp = onLaunchApp, onTogglePin = onTogglePin
                 )
                 LauncherPage.SETTINGS -> LauncherSettingsScreen(
-                    isDefaultHome = isDefaultHome,
-                    onBack = { page = LauncherPage.HOME },
-                    onSetDefault = ::requestDefaultHome
+                    isDefaultHome = isDefaultHome, onBack = { page = LauncherPage.HOME },
+                    onSetDefault = ::requestDefaultHome, onOpenControls = { page = LauncherPage.CONTROLS }
+                )
+                LauncherPage.WIDGETS -> WidgetHostScreen(
+                    widgets = hostedWidgets, host = widgetHost,
+                    onBack = { page = LauncherPage.HOME }, onAddWidget = onAddWidget,
+                    onRemoveWidget = onRemoveWidget
+                )
+                LauncherPage.CONTROLS -> SystemControlsScreen(
+                    onBack = { page = LauncherPage.HOME }, onOpenPanel = onOpenSystemPanel
                 )
             }
         }
@@ -290,165 +442,154 @@ private fun showToast(context: android.content.Context, message: String) {
 @Composable
 private fun HomeScreen(
     apps: List<LaunchableApp>,
+    pinnedApps: List<LaunchableApp>,
     isDefaultHome: Boolean,
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenWidgets: () -> Unit,
+    onOpenControls: () -> Unit,
     onRefresh: () -> Unit,
-    onLaunchApp: (LaunchableApp) -> Unit
+    onLaunchApp: (LaunchableApp) -> Unit,
+    onUnpin: (LaunchableApp) -> Unit,
+    onMovePinned: (LaunchableApp, Int) -> Unit
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1000L)
-        }
-    }
-
-    val time = remember(now) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
-    }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000L) } }
+    val time = remember(now) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
     val date = remember(now) {
-        SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "MX"))
-            .format(Date(now))
+        SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "MX")).format(Date(now))
             .replaceFirstChar { it.titlecase(Locale("es", "MX")) }
     }
+    val pageCount = maxOf(1, ceil(pinnedApps.size / 8.0).toInt())
+    val pagerState = rememberPagerState(pageCount = { pageCount })
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 22.dp, vertical = 16.dp),
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("SEGURY", color = Color.White, fontSize = 13.sp, letterSpacing = 4.sp)
-                Text("PHONE", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Rounded.Refresh, "Actualizar aplicaciones", tint = Color.White)
+        Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text("SEGURY", color = Color.White, fontSize = 13.sp, letterSpacing = 4.sp)
+                    Text("PHONE", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Rounded.Settings, "Ajustes del launcher", tint = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onOpenControls) { Icon(Icons.Rounded.Tune, "Controles", tint = Color.White) }
+                    IconButton(onClick = onOpenWidgets) { Icon(Icons.Rounded.Widgets, "Widgets", tint = Color.White) }
+                    IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "Actualizar aplicaciones", tint = Color.White) }
+                    IconButton(onClick = onOpenSettings) { Icon(Icons.Rounded.Settings, "Ajustes", tint = Color.White) }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(time, color = Color.White, fontSize = 68.sp, fontWeight = FontWeight.Light)
+                Text(date, color = SecondaryText, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            Surface(color = Color.White.copy(alpha = 0.07f), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Shield, null, tint = Accent, modifier = Modifier.size(27.dp))
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("SEGURY CORE", color = Color.White, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                        Text(if (isDefaultHome) "Launcher predeterminado" else "Listo para ser tu pantalla de inicio",
+                            color = if (isDefaultHome) Color(0xFF8FE5B4) else SecondaryText, fontSize = 11.sp)
+                    }
+                    Text("${apps.size} apps", color = SecondaryText, fontSize = 11.sp)
                 }
             }
         }
 
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(time, color = Color.White, fontSize = 76.sp, fontWeight = FontWeight.Light)
-            Text(date, color = SecondaryText, fontSize = 14.sp)
-            Spacer(Modifier.height(28.dp))
-            Surface(
-                color = Color.White.copy(alpha = 0.07f),
-                shape = RoundedCornerShape(26.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(color = Accent.copy(alpha = 0.15f), shape = CircleShape) {
-                            Icon(Icons.Rounded.Shield, null, tint = Accent, modifier = Modifier.padding(10.dp).size(24.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text("SEGURY CORE", color = Color.White, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
-                            Text("Entorno de inicio Android", color = SecondaryText, fontSize = 12.sp)
-                        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("MI ESCRITORIO", color = SecondaryText, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text("Mantén pulsado para organizar", color = SecondaryText, fontSize = 9.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            if (pinnedApps.isEmpty()) {
+                Surface(color = Color.White.copy(alpha = 0.06f), shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.Apps, null, tint = Accent, modifier = Modifier.size(32.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text("Tu escritorio está vacío", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Abre Todas las aplicaciones y mantén pulsada una app para fijarla aquí.", color = SecondaryText, fontSize = 11.sp, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = onOpenDrawer) { Text("Añadir aplicaciones") }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(8.dp).background(
-                                if (isDefaultHome) Color(0xFF61D997) else Accent,
-                                CircleShape
+                }
+            } else {
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().height(218.dp)) { page ->
+                    val pageApps = pinnedApps.drop(page * 8).take(8)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(4), modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp), userScrollEnabled = false
+                    ) {
+                        items(pageApps, key = { it.packageName + "/" + it.activityName }) { app ->
+                            HomeAppTile(
+                                app = app, onLaunch = { onLaunchApp(app) },
+                                onRemove = { onUnpin(app) },
+                                onMoveEarlier = { onMovePinned(app, -1) },
+                                onMoveLater = { onMovePinned(app, 1) }
                             )
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (isDefaultHome) "Launcher predeterminado" else "Listo para seleccionar como launcher",
-                            color = if (isDefaultHome) Color(0xFF8FE5B4) else SecondaryText,
-                            fontSize = 11.sp
-                        )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(apps.size.toString() + " aplicaciones detectadas", color = SecondaryText, fontSize = 11.sp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    repeat(pageCount) { index ->
+                        val selected = pagerState.currentPage == index
+                        Box(Modifier.padding(horizontal = 4.dp).size(if (selected) 8.dp else 6.dp)
+                            .background(if (selected) Accent else Color.White.copy(alpha = 0.35f), CircleShape))
+                    }
                 }
             }
         }
 
         Column {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("ACCESOS", color = SecondaryText, fontSize = 10.sp, letterSpacing = 2.sp)
-                Text(apps.size.toString() + " apps", color = SecondaryText, fontSize = 10.sp)
-            }
-            Spacer(Modifier.height(14.dp))
-            if (apps.isEmpty()) {
-                Text(
-                    "Android no informó aplicaciones disponibles. Actualiza la lista o abre el cajón.",
-                    color = SecondaryText,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    apps.take(4).forEach { app ->
-                        DockApp(app = app, onClick = { onLaunchApp(app) })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(color = Color.White.copy(alpha = 0.10f), shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f).clickable(onClick = onOpenDrawer)) {
+                    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Apps, null, tint = Accent); Spacer(Modifier.width(8.dp))
+                        Text("Aplicaciones", color = Color.White, fontWeight = FontWeight.Medium)
+                    }
+                }
+                Surface(color = Color.White.copy(alpha = 0.10f), shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f).clickable(onClick = onOpenWidgets)) {
+                    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Widgets, null, tint = Accent); Spacer(Modifier.width(8.dp))
+                        Text("Widgets", color = Color.White, fontWeight = FontWeight.Medium)
                     }
                 }
             }
-            Spacer(Modifier.height(22.dp))
-            Surface(
-                color = Color.White.copy(alpha = 0.10f),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenDrawer)
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Apps, null, tint = Accent)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Todas las aplicaciones", color = Color.White, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Rounded.ArrowForward, null, tint = SecondaryText, modifier = Modifier.size(16.dp))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "SEGURY SYSTEMS CORE",
-                color = Color.White.copy(alpha = 0.35f),
-                fontSize = 9.sp,
-                letterSpacing = 2.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Spacer(Modifier.height(10.dp))
+            Text("SEGURY SYSTEMS CORE", color = Color.White.copy(alpha = 0.35f), fontSize = 9.sp, letterSpacing = 2.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
-private fun DockApp(app: LaunchableApp, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.width(68.dp).clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        AppIcon(app, 52)
-        Spacer(Modifier.height(6.dp))
-        Text(app.label, color = Color.White, fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center)
+private fun HomeAppTile(
+    app: LaunchableApp,
+    onLaunch: () -> Unit,
+    onRemove: () -> Unit,
+    onMoveEarlier: () -> Unit,
+    onMoveLater: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
+        Column(Modifier.fillMaxWidth().combinedClickable(onClick = onLaunch, onLongClick = { menuExpanded = true }),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            AppIcon(app, 50)
+            Spacer(Modifier.height(6.dp))
+            Text(app.label, color = Color.White, fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center)
+        }
+        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+            DropdownMenuItem(text = { Text("Mover antes") }, onClick = { menuExpanded = false; onMoveEarlier() })
+            DropdownMenuItem(text = { Text("Mover después") }, onClick = { menuExpanded = false; onMoveLater() })
+            DropdownMenuItem(text = { Text("Quitar del escritorio") }, onClick = { menuExpanded = false; onRemove() })
+        }
     }
 }
 
@@ -456,74 +597,54 @@ private fun DockApp(app: LaunchableApp, onClick: () -> Unit) {
 private fun AppDrawerScreen(
     apps: List<LaunchableApp>,
     search: String,
+    pinnedKeys: Set<String>,
     onSearchChanged: (String) -> Unit,
     onBack: () -> Unit,
-    onLaunchApp: (LaunchableApp) -> Unit
+    onLaunchApp: (LaunchableApp) -> Unit,
+    onTogglePin: (LaunchableApp) -> Unit
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 18.dp, vertical = 12.dp)
-    ) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
+        .windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Rounded.ArrowBack, "Volver", tint = Color.White)
-            }
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Volver", tint = Color.White) }
             Column {
                 Text("Aplicaciones", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("Aplicaciones de inicio detectadas por Android", color = SecondaryText, fontSize = 11.sp)
+                Text("Mantén pulsada una app para fijarla o quitarla", color = SecondaryText, fontSize = 10.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
         OutlinedTextField(
-            value = search,
-            onValueChange = onSearchChanged,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
+            value = search, onValueChange = onSearchChanged, modifier = Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Buscar aplicación…", color = SecondaryText) },
             leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Accent) },
-            trailingIcon = {
-                if (search.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChanged("") }) {
-                        Icon(Icons.Rounded.Close, "Limpiar búsqueda", tint = SecondaryText)
-                    }
-                }
-            },
+            trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { onSearchChanged("") }) { Icon(Icons.Rounded.Close, "Limpiar", tint = SecondaryText) } },
             shape = RoundedCornerShape(18.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedBorderColor = Accent,
-                unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                cursorColor = Accent
-            )
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                focusedBorderColor = Accent, unfocusedBorderColor = Color.White.copy(alpha = 0.2f), cursorColor = Accent)
         )
         Spacer(Modifier.height(16.dp))
         if (apps.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (search.isBlank()) "No se encontraron aplicaciones de inicio." else "No hay coincidencias.",
-                    color = SecondaryText,
-                    textAlign = TextAlign.Center
-                )
+                Text(if (search.isBlank()) "No se encontraron aplicaciones de inicio." else "No hay coincidencias.", color = SecondaryText, textAlign = TextAlign.Center)
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
+            LazyVerticalGrid(columns = GridCells.Fixed(4), modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 items(apps, key = { it.packageName + "/" + it.activityName }) { app ->
-                    Column(
-                        Modifier.fillMaxWidth().clickable { onLaunchApp(app) },
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        AppIcon(app, 50)
+                    val key = app.packageName + "/" + app.activityName
+                    Column(Modifier.fillMaxWidth().combinedClickable(onClick = { onLaunchApp(app) }, onLongClick = { onTogglePin(app) }),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box {
+                            AppIcon(app, 50)
+                            if (key in pinnedKeys) {
+                                Box(Modifier.align(Alignment.BottomEnd).size(16.dp).background(Accent, CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Star, null, tint = Background, modifier = Modifier.size(12.dp))
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(7.dp))
                         Text(app.label, color = Color.White, fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center)
+                        Text(if (key in pinnedKeys) "Fijada" else "Mantén para fijar", color = if (key in pinnedKeys) Accent else SecondaryText, fontSize = 8.sp)
                     }
                 }
             }
@@ -555,10 +676,98 @@ private fun AppIcon(app: LaunchableApp, size: Int) {
 }
 
 @Composable
+private fun WidgetHostScreen(
+    widgets: List<HostedWidget>,
+    host: AppWidgetHost,
+    onBack: () -> Unit,
+    onAddWidget: () -> Unit,
+    onRemoveWidget: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
+        .windowInsetsPadding(WindowInsets.navigationBars).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Volver", tint = Color.White) }
+            Column(Modifier.weight(1f)) {
+                Text("Widgets", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Widgets reales de tus aplicaciones", color = SecondaryText, fontSize = 10.sp)
+            }
+            IconButton(onClick = onAddWidget) { Icon(Icons.Rounded.Add, "Añadir widget", tint = Accent) }
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onAddWidget, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Añadir widget")
+        }
+        Spacer(Modifier.height(14.dp))
+        if (widgets.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.Widgets, null, tint = Accent, modifier = Modifier.size(42.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text("Todavía no hay widgets", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Añade reloj, calendario, clima y otros widgets instalados.", color = SecondaryText, fontSize = 12.sp, textAlign = TextAlign.Center)
+                }
+            }
+        } else {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                widgets.forEach { widget ->
+                    Surface(color = Color.White.copy(alpha = 0.07f), shape = RoundedCornerShape(20.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(widget.providerInfo.loadLabel(context.packageManager).toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                IconButton(onClick = { onRemoveWidget(widget.id) }) { Icon(Icons.Rounded.Close, "Quitar widget", tint = SecondaryText) }
+                            }
+                            AndroidView(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
+                                factory = { ctx -> host.createView(ctx, widget.id, widget.providerInfo).apply { setAppWidget(widget.id, widget.providerInfo) } },
+                                update = { view -> view.setAppWidget(widget.id, widget.providerInfo) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemControlsScreen(onBack: () -> Unit, onOpenPanel: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
+        .windowInsetsPadding(WindowInsets.navigationBars).padding(22.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Volver", tint = Color.White) }
+            Text("Controles del sistema", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Accesos a los paneles oficiales de Android. SEGURY PHONE no cambia ajustes protegidos por su cuenta.", color = SecondaryText, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        SystemPanelButton("Wi-Fi", "wifi", onOpenPanel)
+        SystemPanelButton("Internet y conectividad", "internet", onOpenPanel)
+        SystemPanelButton("Bluetooth", "bluetooth", onOpenPanel)
+        SystemPanelButton("Volumen y sonido", "volume", onOpenPanel)
+        SystemPanelButton("Batería", "battery", onOpenPanel)
+        SystemPanelButton("Pantalla", "display", onOpenPanel)
+    }
+}
+
+@Composable
+private fun SystemPanelButton(label: String, panel: String, onOpenPanel: (String) -> Unit) {
+    Surface(color = Color.White.copy(alpha = 0.08f), shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { onOpenPanel(panel) }) {
+        Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Tune, null, tint = Accent); Spacer(Modifier.width(12.dp))
+            Text(label, color = Color.White, modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.ArrowForward, null, tint = SecondaryText)
+        }
+    }
+}
+
+@Composable
 private fun LauncherSettingsScreen(
     isDefaultHome: Boolean,
     onBack: () -> Unit,
-    onSetDefault: () -> Unit
+    onSetDefault: () -> Unit,
+    onOpenControls: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -617,6 +826,14 @@ private fun LauncherSettingsScreen(
                 )
                 safeStart(context, intent)
             }
+        )
+        Spacer(Modifier.height(14.dp))
+        SettingsCard(
+            iconContent = { Icon(Icons.Rounded.Tune, null, tint = Accent, modifier = Modifier.size(30.dp)) },
+            title = "Controles del sistema",
+            description = "Accesos a Wi-Fi, Bluetooth, sonido, batería y pantalla mediante paneles oficiales de Android.",
+            actionLabel = "Abrir controles",
+            onAction = onOpenControls
         )
         Spacer(Modifier.height(18.dp))
         Text(
