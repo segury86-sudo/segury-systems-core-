@@ -28,6 +28,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import java.time.LocalDate
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val background = Color(0xFF050B16)
 private val panel = Color(0xFF0C1728)
@@ -35,6 +39,10 @@ private val cyan = Color(0xFF36D9FF)
 private val muted = Color(0xFF91A8BC)
 
 private data class Module(val number: String, val name: String, val detail: String, val state: String)
+private data class WorkTask(
+    val id: String, val title: String, val priority: String,
+    val status: String, val dueDate: String
+)
 private val modules = listOf(
     Module("01", "proyecto histórico: robot antiguo", "el origen del diseño, sus fallas y las lecciones que dieron forma a segury.", "archivo histórico"),
     Module("02", "sistema de alerta inalámbrico", "demostración visual del enlace entre transmisor y receptor.", "simulación local"),
@@ -84,6 +92,7 @@ private fun SeguryApp(onSpeak: (String) -> Unit) {
     var showKernel by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf("") }
     var signal by remember { mutableStateOf(false) }
+    var showTasks by remember { mutableStateOf(false) }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = cyan, background = background, surface = panel)) {
         Surface(Modifier.fillMaxSize(), color = background) {
@@ -97,10 +106,16 @@ private fun SeguryApp(onSpeak: (String) -> Unit) {
                     Text("núcleo central · versión 0.2.0", color = muted, fontSize = 12.sp)
                     Spacer(Modifier.height(16.dp))
 
-                    if (selected == null) {
+                    if (showTasks) {
+                        WorkCenter(prefs = prefs, onBack = { showTasks = false }, onSpeak = onSpeak)
+                    } else if (selected == null) {
                         Text("sistema de control", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                         Text("este fue el primer paso. el origen de todo.", color = muted, fontSize = 13.sp)
                         NucleusCore()
+                        Button(
+                            onClick = { showTasks = true; onSpeak("abriendo centro de trabajo.") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("abrir centro de trabajo") }
                         Spacer(Modifier.height(8.dp))
                         LazyColumn(
                             modifier = Modifier.weight(1f),
@@ -297,6 +312,131 @@ private fun ModuleDetail(
                 ideas.forEach { Text("• $it", color = muted, fontSize = 13.sp) }
             }
         }
+    }
+}
+
+@Composable
+private fun WorkCenter(
+    prefs: android.content.SharedPreferences,
+    onBack: () -> Unit,
+    onSpeak: (String) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var dueDate by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf("normal") }
+    var refresh by remember { mutableIntStateOf(0) }
+    val tasks = remember(refresh) {
+        val result = mutableStateListOf<WorkTask>()
+        val raw = prefs.getString("work_tasks", "[]") ?: "[]"
+        try {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val id = item.optString("id")
+                val taskTitle = item.optString("title").trim()
+                val taskPriority = item.optString("priority")
+                val status = item.optString("status")
+                val due = item.optString("due_date")
+                if (id.isNotBlank() && taskTitle.isNotBlank() &&
+                    taskPriority in listOf("normal", "alta", "urgente") &&
+                    status in listOf("pendiente", "en curso", "completada")) {
+                    result.add(WorkTask(id, taskTitle, taskPriority, status, due))
+                }
+            }
+        } catch (_: Exception) { }
+        result
+    }
+    fun persist() {
+        val array = JSONArray()
+        tasks.forEach { task ->
+            array.put(JSONObject().put("id", task.id).put("title", task.title)
+                .put("priority", task.priority).put("status", task.status)
+                .put("due_date", task.dueDate))
+        }
+        prefs.edit().putString("work_tasks", array.toString()).apply()
+        refresh++
+    }
+    val pending = tasks.count { it.status == "pendiente" }
+    val active = tasks.count { it.status == "en curso" }
+    val completed = tasks.count { it.status == "completada" }
+
+    Column(Modifier.fillMaxSize()) {
+        Text("centro de trabajo", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("tareas locales de este dispositivo", color = muted, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+            Text("pendientes: $pending   ·   en curso: $active   ·   completadas: $completed",
+                color = cyan, modifier = Modifier.padding(12.dp), fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = title, onValueChange = { title = it },
+            label = { Text("nombre de la tarea") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("prioridad", color = muted, fontSize = 12.sp)
+            Spacer(Modifier.width(8.dp))
+            listOf("normal", "alta", "urgente").forEach { option ->
+                FilterChip(selected = priority == option, onClick = { priority = option },
+                    label = { Text(option) }, modifier = Modifier.padding(end = 4.dp))
+            }
+        }
+        OutlinedTextField(value = dueDate, onValueChange = { dueDate = it },
+            label = { Text("fecha límite (aaaa-mm-dd, opcional)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(onClick = {
+            val clean = title.trim()
+            val dateOk = dueDate.isBlank() || try {
+                LocalDate.parse(dueDate).toString() == dueDate
+            } catch (_: Exception) { false }
+            if (clean.isBlank()) {
+                onSpeak("escribe el nombre de la tarea.")
+            } else if (!dateOk) {
+                onSpeak("la fecha debe tener formato año, mes y día.")
+            } else {
+                tasks.add(WorkTask(UUID.randomUUID().toString(), clean, priority, "pendiente", dueDate.trim()))
+                persist()
+                title = ""
+                dueDate = ""
+                priority = "normal"
+                onSpeak("tarea guardada correctamente.")
+            }
+        }, modifier = Modifier.fillMaxWidth(), enabled = title.isNotBlank()) { Text("crear tarea") }
+        Spacer(Modifier.height(8.dp))
+        Text("lista de tareas", color = cyan, fontWeight = FontWeight.SemiBold)
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(tasks.toList(), key = { it.id }) { task ->
+                Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(task.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("${task.status} · prioridad ${task.priority}" +
+                            if (task.dueDate.isNotBlank()) " · vence ${task.dueDate}" else "",
+                            color = muted, fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (task.status != "en curso") TextButton(onClick = {
+                                val index = tasks.indexOfFirst { it.id == task.id }
+                                if (index >= 0) tasks[index] = task.copy(status = "en curso")
+                                persist()
+                            }) { Text("iniciar") }
+                            if (task.status != "completada") TextButton(onClick = {
+                                val index = tasks.indexOfFirst { it.id == task.id }
+                                if (index >= 0) tasks[index] = task.copy(status = "completada")
+                                persist()
+                            }) { Text("completar") }
+                            if (task.status != "pendiente") TextButton(onClick = {
+                                val index = tasks.indexOfFirst { it.id == task.id }
+                                if (index >= 0) tasks[index] = task.copy(status = "pendiente")
+                                persist()
+                            }) { Text("reabrir") }
+                            TextButton(onClick = {
+                                tasks.removeAll { it.id == task.id }
+                                persist()
+                            }) { Text("eliminar") }
+                        }
+                    }
+                }
+            }
+        }
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("volver al núcleo") }
     }
 }
 
