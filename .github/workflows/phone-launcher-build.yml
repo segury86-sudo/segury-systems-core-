@@ -85,6 +85,14 @@ jobs:
           fi
           sha256sum "$APK"
 
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: segury-phone-debug-apk
+          path: phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Install and launch on Android 8 (API 26)
         uses: ReactiveCircus/android-emulator-runner@v2
         env:
@@ -99,11 +107,3 @@ jobs:
             adb install -r phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk
             adb shell am start -W -n com.segury.phone/.LauncherActivity
             adb shell pidof com.segury.phone
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: segury-phone-debug-apk
-          path: phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk
-          if-no-files-found: error
-          retention-days: 14
