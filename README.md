@@ -5,12 +5,15 @@ Aplicación Android independiente de Termux, creada para reunir el núcleo SEGUR
 
 ## plataformas oficiales
 
-Este proyecto tiene únicamente dos destinos:
+Este proyecto tiene exactamente tres destinos:
 
 - **Android:** aplicación móvil distribuida como APK. El APK es exclusivamente para Android y no está destinado a instalarse en PC.
-- **PC:** tendrá una compilación de escritorio independiente, con su propio instalador/paquete. No se reutilizará el APK como instalador de PC.
+- **Windows:** aplicación de escritorio independiente, empaquetada como ejecutable `.exe`.
+- **Linux:** aplicación de escritorio independiente, empaquetada como ejecutable para Linux.
 
-No se desarrollarán versiones para iOS ni para otras plataformas móviles. El entorno Termux + Debian se utiliza para desarrollo y no es un requisito para ejecutar la app Android.
+Windows y Linux usan una interfaz de escritorio propia; no reutilizan el APK. GitHub Actions genera paquetes separados para ambos sistemas.
+
+No se desarrollarán versiones para iOS, macOS ni otras plataformas. El entorno Termux + Debian se utiliza para desarrollo y no es un requisito para ejecutar la app Android.
 
 ## versión actual
 
@@ -59,3 +62,17 @@ Las ideas se guardan en las preferencias privadas de la aplicación en el dispos
 ## licencia
 
 MIT. Consulta el archivo `LICENSE`.
+
+## compilación de escritorio (windows y linux)
+
+La edición de escritorio está en `desktop/segury_desktop.py` y utiliza la biblioteca estándar de Python para la interfaz y el almacenamiento local. No requiere Termux, Android ni conexión a un servicio externo.
+
+Para ejecutar desde Python 3.10 o superior:
+
+```bash
+python desktop/segury_desktop.py
+```
+
+El workflow `.github/workflows/desktop-build.yml` empaqueta por separado un ejecutable de Windows (`.exe`) y uno de Linux mediante PyInstaller. Los artefactos se publican en GitHub Actions durante 14 días.
+
+La edición desktop comparte los ocho módulos conceptuales y una bitácora JSON local. Sus capacidades de simulación e información no representan control de hardware ni protección antivirus real.
