@@ -23,7 +23,7 @@ Todo el texto de interfaz y las frases habladas están en minúsculas. La aplica
 
 ## estado honesto de los módulos
 
-| módulo | disponible en 0.2.0 |
+| módulo | disponible en 0.3.0 |
 |---|---|
 | 01 · robot antiguo | historia, fallas y lecciones del prototipo |
 | 02 · alerta inalámbrica | simulación visual; no transmite radiofrecuencia |
