@@ -39,9 +39,9 @@ No se debe interpretar esta versión como antivirus, sistema de vigilancia, cont
 
 SEGURY PHONE vive en `phone-launcher/` con identificador `com.segury.phone`, separado de la aplicación principal `:app`.
 
-Además de su registro Android como HOME, el launcher incorpora detección y apertura de aplicaciones instaladas, búsqueda, favoritos persistentes, páginas deslizables del escritorio, organización de favoritos, widgets reales a través de `AppWidgetHost` y accesos a paneles oficiales de ajustes Android. Consulta el README del módulo para el detalle de funciones y límites.
+La versión 0.3.0 incluye detección y apertura de aplicaciones instaladas, búsqueda, favoritos persistentes, páginas deslizables, organización de iconos, personalización de columnas y etiquetas, widgets Android reales mediante `AppWidgetHost` y accesos a paneles oficiales de ajustes.
 
-No solicita `QUERY_ALL_PACKAGES` ni permisos sensibles de llamadas, SMS, contactos, cámara, micrófono, archivos, ubicación o notificaciones. No controla radios directamente, no sustituye la pantalla de bloqueo y siempre permite cambiar al launcher anterior desde Ajustes de Android.
+No solicita `QUERY_ALL_PACKAGES` ni permisos sensibles de llamadas, SMS, contactos, cámara, micrófono, archivos, ubicación o notificaciones. No controla radios directamente, no sustituye la pantalla de bloqueo y permite volver al launcher anterior desde Ajustes de Android.
 
 Para compilar:
 
