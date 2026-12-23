@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 
-def data_path() -> Path:
+def data_path(platform: str | None = None) -> Path:
     """Return the platform-appropriate per-user data file path."""
-    if os.name == "nt":
+    platform = platform or os.name
+    if platform == "nt":
         base = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or Path.home())
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
