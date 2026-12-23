@@ -98,6 +98,25 @@ class SeguryDesktop:
         summary = tk.Frame(self.body, bg=PANEL, padx=12, pady=10)
         summary.pack(fill="x", pady=(0, 12))
         self.label(summary, f"pendientes: {pending}     en curso: {in_progress}     completadas: {done}     total: {len(self.tasks)}", 12, CYAN, True).pack(anchor="w")
+        filterbar = tk.Frame(self.body, bg=BG)
+        filterbar.pack(fill="x", pady=(0, 8))
+        query_var = tk.StringVar(value=getattr(self, "task_query", ""))
+        status_var = tk.StringVar(value=getattr(self, "task_status", "todas"))
+        search_entry = tk.Entry(filterbar, textvariable=query_var, bg=PANEL, fg=WHITE,
+                                 insertbackground=WHITE, relief="flat")
+        search_entry.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        search_entry.insert(0, "") if not query_var.get() else None
+        status_box = ttk.Combobox(filterbar, textvariable=status_var,
+                                  values=["todas", "pendiente", "en curso", "completada"],
+                                  state="readonly", width=13)
+        status_box.pack(side="left", padx=(0, 8))
+        def apply_task_filter():
+            self.task_query = query_var.get().strip()
+            self.task_status = status_var.get()
+            self.show_tasks()
+        tk.Button(filterbar, text="filtrar", command=apply_task_filter,
+                  bg=CYAN, fg=BG, relief="flat", padx=12).pack(side="left")
+
         form = tk.Frame(self.body, bg=BG)
         form.pack(fill="x", pady=6)
         self.label(form, "nueva tarea", 13, CYAN, True).pack(anchor="w")
@@ -127,16 +146,46 @@ class SeguryDesktop:
         frame.pack(fill="both", expand=True)
         listing = tk.Listbox(frame, bg=PANEL, fg=WHITE, selectbackground="#15506a", relief="flat", font=("Segoe UI", 10), height=10)
         listing.pack(fill="both", expand=True)
-        for task in self.tasks:
+        query = getattr(self, "task_query", "").casefold()
+        status_filter = getattr(self, "task_status", "todas")
+        visible_tasks = [
+            task for task in self.tasks
+            if (not query or query in task["title"].casefold())
+            and (status_filter == "todas" or task["status"] == status_filter)
+        ]
+        priority_order = {"urgente": 0, "alta": 1, "normal": 2}
+        visible_tasks.sort(key=lambda task: (
+            priority_order.get(task["priority"], 3),
+            task["due_date"] or "9999-99-99"
+        ))
+        from datetime import date
+        for task in visible_tasks:
             due_text = f" · vence {task['due_date']}" if task["due_date"] else ""
-            listing.insert("end", f"[{task['status']}] [{task['priority']}] {task['title']}{due_text}")
+            overdue = False
+            if task["status"] != "completada" and task["due_date"]:
+                try:
+                    overdue = date.fromisoformat(task["due_date"]) < date.today()
+                except ValueError:
+                    pass
+            marker = " · vencida" if overdue else ""
+            listing.insert("end", f"[{task['status']}] [{task['priority']}] {task['title']}{due_text}{marker}")
+        if not visible_tasks:
+            listing.insert("end", "no hay tareas que coincidan con el filtro.")
         actions = tk.Frame(self.body, bg=BG)
         actions.pack(fill="x", pady=8)
         def selected():
             indexes = listing.curselection()
-            return indexes[0] if indexes else None
+            if not indexes or indexes[0] >= len(visible_tasks):
+                return None
+            return visible_tasks[indexes[0]]
+
+        def selected_index():
+            task = selected()
+            if task is None:
+                return None
+            return next((i for i, item in enumerate(self.tasks) if item["id"] == task["id"]), None)
         def finish():
-            index = selected()
+            index = selected_index()
             if index is None:
                 messagebox.showinfo("segury", "selecciona una tarea primero.")
                 return
@@ -144,7 +193,7 @@ class SeguryDesktop:
             save_tasks(self.tasks_store, self.tasks)
             self.show_tasks()
         def start():
-            index = selected()
+            index = selected_index()
             if index is None:
                 messagebox.showinfo("segury", "selecciona una tarea primero.")
                 return
@@ -152,7 +201,7 @@ class SeguryDesktop:
             save_tasks(self.tasks_store, self.tasks)
             self.show_tasks()
         def reopen():
-            index = selected()
+            index = selected_index()
             if index is None:
                 messagebox.showinfo("segury", "selecciona una tarea primero.")
                 return
@@ -160,7 +209,7 @@ class SeguryDesktop:
             save_tasks(self.tasks_store, self.tasks)
             self.show_tasks()
         def remove():
-            index = selected()
+            index = selected_index()
             if index is None:
                 messagebox.showinfo("segury", "selecciona una tarea primero.")
                 return
