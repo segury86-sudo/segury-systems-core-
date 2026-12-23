@@ -1,27 +1,50 @@
 # segury systems_core
 
-Aplicación Android independiente de Termux, creada para reunir el núcleo SEGURY y sus ocho módulos. El desarrollo se compila con GitHub Actions y Gradle; una vez instalada, la aplicación no necesita Termux.
+Aplicación Android independiente de Termux, creada para reunir el núcleo SEGURY y sus ocho módulos. Termux + Debian pueden utilizarse como entorno de desarrollo; la aplicación instalada funciona como APK autónomo.
 
-## estado real de esta versión
+## versión actual
 
-**versión 0.1.0 — base inicial de desarrollo.** Incluye una interfaz oscura con acentos cian, ocho módulos navegables, diálogo básico del kernel, voz mediante el motor TTS instalado en Android y una bitácora de ideas guardada localmente. El módulo de alerta es una simulación visual.
+**0.2.0 — base funcional en desarrollo.** Incluye interfaz Android con Kotlin y Jetpack Compose, navegación de ocho módulos, voz mediante el motor TTS de Android, respuestas locales básicas del kernel, simulación visual del enlace de alerta y bitácora persistente de ideas por módulo mediante almacenamiento privado local.
 
-Todavía no incluye un modelo de IA local, modelos 3D, integración ESP32, acceso a cámara, visión artificial ni análisis antivirus. Las pantallas de esos módulos identifican explícitamente su estado conceptual o pendiente. No se debe interpretar esta versión como protección antivirus del dispositivo.
+Todo el texto de interfaz y las frases habladas están en minúsculas. La aplicación no solicita permisos de cámara, micrófono, archivos ni red en esta versión.
 
-## compilar
+## estado honesto de los módulos
 
-El workflow `.github/workflows/android-build.yml` compila `:app:assembleDebug` en cada push a `main` y publica el APK como artefacto `segury-systems-core-debug-apk` durante 14 días. También se puede ejecutar manualmente desde GitHub Actions.
+| módulo | disponible en 0.2.0 |
+|---|---|
+| 01 · robot antiguo | historia, fallas y lecciones del prototipo |
+| 02 · alerta inalámbrica | simulación visual; no transmite radiofrecuencia |
+| 03 · tótem 3d | documentación; falta integrar el modelo 3d |
+| 04 · esp32 | documentación de arquitectura; no controla placas |
+| 05 · segury-ia | comandos locales por reglas; no es un modelo de ia |
+| 06 · bitácora | notas persistentes locales por módulo |
+| 07 · seguridad | recomendaciones; no escanea ni protege en tiempo real |
+| 08 · visión | diseño conceptual; no activa cámara ni visión artificial |
 
-Requisitos locales: JDK 17, Android SDK con plataforma 35 y Gradle compatible con Android Gradle Plugin 8.7.3.
+No se debe interpretar esta versión como antivirus, sistema de vigilancia, controlador de hardware ni asistente de IA generativa. Esas capacidades requieren implementación, permisos, hardware/modelos y pruebas adicionales.
 
-## estructura
+## compilar con github actions
 
-- `app/`: aplicación Android Kotlin + Jetpack Compose.
-- `.github/workflows/`: compilación automatizada.
+El workflow `.github/workflows/android-build.yml` compila `:app:assembleDebug` en cada push a `main` y publica el APK como artefacto `segury-systems-core-debug-apk` durante 14 días.
 
-## privacidad
+1. Abre la pestaña **Actions** del repositorio.
+2. Selecciona la ejecución más reciente del workflow **android debug apk**.
+3. Espera a que termine con estado **success**.
+4. Descarga el artefacto `segury-systems-core-debug-apk`.
 
-Las ideas se guardan en preferencias locales de la aplicación. La aplicación no solicita permisos de cámara, micrófono, almacenamiento ni red en esta versión.
+## compilar localmente
+
+Requisitos: JDK 17, Android SDK con plataforma 35 y Gradle compatible con Android Gradle Plugin 8.7.3.
+
+```bash
+gradle --no-daemon :app:assembleDebug
+```
+
+El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
+
+## privacidad y datos
+
+Las ideas se guardan en las preferencias privadas de la aplicación en el dispositivo. No se envían a un servidor. Desinstalar la aplicación o borrar sus datos elimina ese almacenamiento local.
 
 ## licencia
 
