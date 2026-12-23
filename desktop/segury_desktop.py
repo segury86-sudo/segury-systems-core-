@@ -6,7 +6,7 @@ from tkinter import messagebox, ttk
 from pathlib import Path
 
 from segury_store import data_path, load_notes, save_notes
-from segury_tasks import load_tasks, save_tasks, create_task, complete_task
+from segury_tasks import load_tasks, save_tasks, create_task, update_task_status
 
 BG = "#050b16"
 PANEL = "#0c1728"
@@ -93,10 +93,11 @@ class SeguryDesktop:
         self.label(self.body, "centro de trabajo", 22, WHITE, True).pack(anchor="w")
         self.label(self.body, "organiza tareas, prioridades y fechas. los datos permanecen en este equipo.", 11, MUTED).pack(anchor="w", pady=(3, 12))
         pending = sum(1 for task in self.tasks if task["status"] == "pendiente")
+        in_progress = sum(1 for task in self.tasks if task["status"] == "en curso")
         done = sum(1 for task in self.tasks if task["status"] == "completada")
         summary = tk.Frame(self.body, bg=PANEL, padx=12, pady=10)
         summary.pack(fill="x", pady=(0, 12))
-        self.label(summary, f"pendientes: {pending}     completadas: {done}     total: {len(self.tasks)}", 12, CYAN, True).pack(anchor="w")
+        self.label(summary, f"pendientes: {pending}     en curso: {in_progress}     completadas: {done}     total: {len(self.tasks)}", 12, CYAN, True).pack(anchor="w")
         form = tk.Frame(self.body, bg=BG)
         form.pack(fill="x", pady=6)
         self.label(form, "nueva tarea", 13, CYAN, True).pack(anchor="w")
@@ -139,7 +140,23 @@ class SeguryDesktop:
             if index is None:
                 messagebox.showinfo("segury", "selecciona una tarea primero.")
                 return
-            self.tasks[index] = complete_task(self.tasks[index])
+            self.tasks[index] = update_task_status(self.tasks[index], "completada")
+            save_tasks(self.tasks_store, self.tasks)
+            self.show_tasks()
+        def start():
+            index = selected()
+            if index is None:
+                messagebox.showinfo("segury", "selecciona una tarea primero.")
+                return
+            self.tasks[index] = update_task_status(self.tasks[index], "en curso")
+            save_tasks(self.tasks_store, self.tasks)
+            self.show_tasks()
+        def reopen():
+            index = selected()
+            if index is None:
+                messagebox.showinfo("segury", "selecciona una tarea primero.")
+                return
+            self.tasks[index] = update_task_status(self.tasks[index], "pendiente")
             save_tasks(self.tasks_store, self.tasks)
             self.show_tasks()
         def remove():
@@ -150,8 +167,10 @@ class SeguryDesktop:
             del self.tasks[index]
             save_tasks(self.tasks_store, self.tasks)
             self.show_tasks()
-        tk.Button(actions, text="marcar completada", command=finish, bg=CYAN, fg=BG, relief="flat").pack(side="left")
-        tk.Button(actions, text="eliminar", command=remove, bg=PANEL, fg=WHITE, relief="flat").pack(side="left", padx=8)
+        tk.Button(actions, text="iniciar tarea", command=start, bg=PANEL, fg=CYAN, relief="flat").pack(side="left")
+        tk.Button(actions, text="marcar completada", command=finish, bg=CYAN, fg=BG, relief="flat").pack(side="left", padx=6)
+        tk.Button(actions, text="volver a pendiente", command=reopen, bg=PANEL, fg=WHITE, relief="flat").pack(side="left")
+        tk.Button(actions, text="eliminar", command=remove, bg=PANEL, fg=WHITE, relief="flat").pack(side="left", padx=6)
         tk.Button(actions, text="volver al núcleo", command=self.show_home, bg=PANEL, fg=CYAN, relief="flat").pack(side="right")
 
     def show_module(self, module):
