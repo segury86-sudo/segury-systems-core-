@@ -3,7 +3,13 @@ package com.segury.systemscore
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -93,7 +100,8 @@ private fun SeguryApp(onSpeak: (String) -> Unit) {
                     if (selected == null) {
                         Text("sistema de control", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                         Text("este fue el primer paso. el origen de todo.", color = muted, fontSize = 13.sp)
-                        Spacer(Modifier.height(12.dp))
+                        NucleusCore()
+                        Spacer(Modifier.height(8.dp))
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -310,5 +318,29 @@ private fun ModuleCard(module: Module, onClick: () -> Unit) {
             Text(module.detail, color = muted, fontSize = 12.sp)
             Text(module.state, color = cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
         }
+    }
+}
+
+
+@Composable
+private fun NucleusCore() {
+    val transition = rememberInfiniteTransition(label = "segury-core-pulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(animation = tween(1700), repeatMode = RepeatMode.Reverse),
+        label = "core-pulse"
+    )
+    Canvas(Modifier.fillMaxWidth().height(142.dp)) {
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        val base = size.minDimension * 0.19f
+        drawCircle(cyan.copy(alpha = 0.10f), radius = base * 2.35f * pulse, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+        drawCircle(cyan.copy(alpha = 0.75f), radius = base * 1.65f, center = androidx.compose.ui.geometry.Offset(centerX, centerY), style = Stroke(width = 2.dp.toPx()))
+        drawCircle(Color(0xFF8CEBFF).copy(alpha = 0.55f), radius = base * 1.28f * pulse, center = androidx.compose.ui.geometry.Offset(centerX, centerY), style = Stroke(width = 1.dp.toPx()))
+        drawCircle(cyan.copy(alpha = 0.9f), radius = base * 0.62f * pulse, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+        drawCircle(Color.White.copy(alpha = 0.8f), radius = base * 0.20f, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+        drawLine(cyan.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(centerX - base * 2.5f, centerY), androidx.compose.ui.geometry.Offset(centerX + base * 2.5f, centerY), strokeWidth = 1.dp.toPx())
+        drawLine(cyan.copy(alpha = 0.30f), androidx.compose.ui.geometry.Offset(centerX, centerY - base * 2.1f), androidx.compose.ui.geometry.Offset(centerX, centerY + base * 2.1f), strokeWidth = 1.dp.toPx())
     }
 }
