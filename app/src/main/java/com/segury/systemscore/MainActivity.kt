@@ -107,7 +107,7 @@ private fun SeguryApp(onSpeak: (String) -> Unit) {
                     Spacer(Modifier.height(16.dp))
 
                     if (showTasks) {
-                        WorkCenter(prefs = prefs, onBack = { showTasks = false }, onSpeak = onSpeak)
+                        WorkCenter(prefs = prefs, onBack = { showTasks = false }, onSpeak = onSpeak, modifier = Modifier.weight(1f))
                     } else if (selected == null) {
                         Text("sistema de control", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                         Text("este fue el primer paso. el origen de todo.", color = muted, fontSize = 13.sp)
@@ -162,7 +162,7 @@ private fun SeguryApp(onSpeak: (String) -> Unit) {
                         title = { Text("segury kernel", color = cyan) },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("soy segury-ia, creada por ti. estoy lista para ayudarte.", color = Color.White)
+                                Text("soy el kernel local de segury. puedo ayudarte con los comandos disponibles.", color = Color.White)
                                 OutlinedTextField(
                                     value = question,
                                     onValueChange = { question = it },
@@ -319,7 +319,8 @@ private fun ModuleDetail(
 private fun WorkCenter(
     prefs: android.content.SharedPreferences,
     onBack: () -> Unit,
-    onSpeak: (String) -> Unit
+    onSpeak: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var title by remember { mutableStateOf("") }
     var dueDate by remember { mutableStateOf("") }
@@ -373,7 +374,7 @@ private fun WorkCenter(
         when (it.priority) { "urgente" -> 0; "alta" -> 1; else -> 2 }
     }.thenBy { if (it.dueDate.isBlank()) "9999-99-99" else it.dueDate })
 
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier.fillMaxWidth()) {
         Text("centro de trabajo", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("tareas locales de este dispositivo", color = muted, fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
@@ -418,7 +419,7 @@ private fun WorkCenter(
         Text("lista de tareas", color = cyan, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(value = searchText, onValueChange = { searchText = it },
             label = { Text("buscar tarea") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("todas", "pendientes", "en curso", "completadas").forEach { option ->
                 FilterChip(selected = taskFilter == option, onClick = { taskFilter = option },
                     label = { Text(option) })
