@@ -2,7 +2,6 @@
 
 Aplicación Android independiente de Termux, creada para reunir el núcleo SEGURY y sus ocho módulos. Termux + Debian pueden utilizarse como entorno de desarrollo; la aplicación instalada funciona como APK autónomo.
 
-
 ## plataformas oficiales
 
 Este proyecto tiene exactamente tres destinos:
@@ -35,6 +34,39 @@ Todo el texto de interfaz y las frases habladas están en minúsculas. La aplica
 | 08 · visión | diseño conceptual; no activa cámara ni visión artificial |
 
 No se debe interpretar esta versión como antivirus, sistema de vigilancia, controlador de hardware ni asistente de IA generativa. Esas capacidades requieren implementación, permisos, hardware/modelos y pruebas adicionales.
+
+## SEGURY PHONE — módulo launcher independiente
+
+SEGURY PHONE se desarrolla como módulo Android separado en `phone-launcher/`, con identificador `com.segury.phone`. No reemplaza ni modifica el código de la aplicación principal `:app`.
+
+El módulo se registra con los filtros Android `MAIN + HOME + DEFAULT` para que el usuario pueda elegirlo como aplicación de inicio. Conserva también `MAIN + LAUNCHER` para abrirlo desde el cajón de aplicaciones. El cajón consulta solo actividades que declaran `MAIN + LAUNCHER`, muestra su etiqueta e icono reales y abre la actividad seleccionada.
+
+La visibilidad de paquetes se declara mediante un elemento `<queries>` específico para actividades `MAIN/LAUNCHER`. No se solicita `QUERY_ALL_PACKAGES`, acceso root, Accessibility Service, permisos de SMS, llamadas, contactos, cámara, micrófono, archivos, notificaciones ni ubicación. Los ajustes y el selector de launcher son controlados por Android.
+
+La pantalla de inicio no reemplaza la pantalla de bloqueo ni la barra de sistema, no desactiva el launcher anterior y no impide regresar a la aplicación de inicio previa desde Ajustes de Android.
+
+### Compilar SEGURY PHONE
+
+Requisitos: JDK 17, Android SDK Platform 35 y Gradle 8.9 (Android Gradle Plugin 8.7.3).
+
+```bash
+gradle --no-daemon :phone-launcher:testDebugUnitTest
+gradle --no-daemon :phone-launcher:lintDebug
+gradle --no-daemon :phone-launcher:assembleDebug
+```
+
+El APK de depuración se genera en `phone-launcher/build/outputs/apk/debug/phone-launcher-debug.apk`. Es un APK de prueba firmado con la clave de depuración; no es una publicación de producción.
+
+El workflow `.github/workflows/phone-launcher-build.yml` ejecuta pruebas unitarias, Android Lint, compilación y verificación de firma/identificador del APK. El artefacto se publica en Actions como `segury-phone-debug-apk`.
+
+### Activar y restaurar el launcher
+
+1. Instala el APK y abre SEGURY PHONE.
+2. En Ajustes de SEGURY PHONE, pulsa **Establecer como launcher predeterminado**.
+3. Confirma la selección en el diálogo del sistema Android.
+4. Para regresar al launcher anterior, abre Ajustes de Android → Aplicaciones → Aplicaciones predeterminadas → Aplicación de inicio y elige el anterior. Los nombres pueden variar por fabricante.
+
+La selección de aplicación de inicio siempre pertenece al usuario y al sistema Android.
 
 ## compilar con github actions
 
