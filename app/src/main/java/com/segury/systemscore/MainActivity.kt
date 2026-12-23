@@ -334,16 +334,21 @@ private fun WorkCenter(
         val raw = prefs.getString("work_tasks", "[]") ?: "[]"
         try {
             val array = JSONArray(raw)
+            val seenIds = mutableSetOf<String>()
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
-                val id = item.optString("id")
+                val id = item.optString("id").trim()
                 val taskTitle = item.optString("title").trim()
                 val taskPriority = item.optString("priority")
                 val status = item.optString("status")
-                val due = item.optString("due_date")
-                if (id.isNotBlank() && taskTitle.isNotBlank() &&
+                val due = item.optString("due_date").trim()
+                val dueDateOk = due.isBlank() || try {
+                    LocalDate.parse(due).toString() == due
+                } catch (_: Exception) { false }
+                if (id.isNotBlank() && id !in seenIds && taskTitle.isNotBlank() && dueDateOk &&
                     taskPriority in listOf("normal", "alta", "urgente") &&
                     status in listOf("pendiente", "en curso", "completada")) {
+                    seenIds.add(id)
                     result.add(WorkTask(id, taskTitle, taskPriority, status, due))
                 }
             }
@@ -400,15 +405,16 @@ private fun WorkCenter(
             modifier = Modifier.fillMaxWidth(), singleLine = true)
         Button(onClick = {
             val clean = title.trim()
-            val dateOk = dueDate.isBlank() || try {
-                LocalDate.parse(dueDate).toString() == dueDate
+            val cleanDueDate = dueDate.trim()
+            val dateOk = cleanDueDate.isBlank() || try {
+                LocalDate.parse(cleanDueDate).toString() == cleanDueDate
             } catch (_: Exception) { false }
             if (clean.isBlank()) {
                 onSpeak("escribe el nombre de la tarea.")
             } else if (!dateOk) {
                 onSpeak("la fecha debe tener formato año, mes y día.")
             } else {
-                tasks.add(WorkTask(UUID.randomUUID().toString(), clean, priority, "pendiente", dueDate.trim()))
+                tasks.add(WorkTask(UUID.randomUUID().toString(), clean, priority, "pendiente", cleanDueDate))
                 persist()
                 title = ""
                 dueDate = ""
